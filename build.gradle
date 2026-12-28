@@ -1,0 +1,103 @@
+plugins {
+    id 'com.android.application' version '9.2.1' apply false
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.10' apply false
+}
+
+def supportedLuokaAbis = ['arm64-v8a', 'x86_64']
+def requestedLuokaAbisProp = providers.gradleProperty('luoka.abis').orNull
+def injectedBuildAbiProp = providers.gradleProperty('android.injected.build.abi').orNull
+def resolvedLuokaAbis
+if (requestedLuokaAbisProp != null) {
+    resolvedLuokaAbis = requestedLuokaAbisProp
+            .split(',')
+            .collect { it.trim() }
+            .findAll { !it.isEmpty() }
+            .unique()
+    if (resolvedLuokaAbis.isEmpty()) {
+        throw new GradleException(
+                "Property 'luoka.abis' must specify at least one ABI from: ${supportedLuokaAbis.join(', ')}")
+    }
+    def unsupported = resolvedLuokaAbis.findAll { !supportedLuokaAbis.contains(it) }
+    if (!unsupported.isEmpty()) {
+        throw new GradleException(
+                "Unsupported ABI(s) in 'luoka.abis': ${unsupported.join(', ')}. Supported: ${supportedLuokaAbis.join(', ')}")
+    }
+} else if (injectedBuildAbiProp != null && !injectedBuildAbiProp.trim().isEmpty()) {
+    def matched = injectedBuildAbiProp
+            .split(',')
+            .collect { it.trim() }
+            .find { supportedLuokaAbis.contains(it) }
+    resolvedLuokaAbis = matched != null ? [matched] : new ArrayList<>(supportedLuokaAbis)
+} else {
+    resolvedLuokaAbis = new ArrayList<>(supportedLuokaAbis)
+}
+ext.luokaAbis = resolvedLuokaAbis
+
+def releaseSigningVariables = [
+        storeFile: 'LIBRELUOKA_RELEASE_KEYSTORE',
+        storePassword: 'LIBRELUOKA_RELEASE_STORE_PASSWORD',
+        keyAlias: 'LIBRELUOKA_RELEASE_KEY_ALIAS',
+        keyPassword: 'LIBRELUOKA_RELEASE_KEY_PASSWORD'
+]
+ext.libreluokaReleaseSigning = releaseSigningVariables.collectEntries { key, variable ->
+    [(key): providers.environmentVariable(variable).orNull]
+}
+ext.libreluokaReleaseSigningMissing = releaseSigningVariables.findAll { key, variable ->
+    def value = ext.libreluokaReleaseSigning[key]
+    value == null || value.isEmpty()
+}.values() as List
+ext.libreluokaReleaseSigningConfigured = ext.libreluokaReleaseSigningMissing.isEmpty()
+
+tasks.register('verifyReleaseSigning') {
+    group = 'verification'
+    description = 'Fail closed unless external release signing credentials are complete'
+    def signingConfigured = ext.libreluokaReleaseSigningConfigured
+    def signingMissing = new ArrayList<>(ext.libreluokaReleaseSigningMissing)
+    def configuredStore = signingConfigured ? file(ext.libreluokaReleaseSigning.storeFile) : null
+    def repositoryDir = projectDir.canonicalFile
+    doLast {
+        if (!signingConfigured) {
+            throw new GradleException('Release signing requires environment variables: '
+                    + signingMissing.join(', '))
+        }
+        if (!configuredStore.isFile()) {
+            throw new GradleException(
+                    "Release keystore does not exist: ${configuredStore}")
+        }
+        def repositoryPath = repositoryDir.toPath()
+        def storePath = configuredStore.canonicalFile.toPath()
+        if (storePath.startsWith(repositoryPath)) {
+            throw new GradleException(
+                    'Release keystore must be stored outside the repository')
+        }
+    }
+}
+
+subprojects {
+    tasks.withType(JavaCompile).configureEach {
+        options.compilerArgs += ['-Xlint:all', '-Werror']
+    }
+}
+
+// Composite tasks: build every APK module in one shot.
+// Run:
+//   ./gradlew assembleAllDebug
+//   ./gradlew assembleAllRelease
+tasks.register('assembleAllDebug') {
+    group = 'build'
+    description = 'Build debug APKs for all modules (naruru, testclient)'
+    dependsOn ':naruru:assembleDebug', ':testclient:assembleDebug'
+}
+
+tasks.register('assembleAllRelease') {
+    group = 'build'
+    description = 'Build the signed Naruru product APK'
+    dependsOn ':naruru:assembleRelease'
+}
+
+// Kept for backward compatibility (same as assembleAllDebug)
+tasks.register('assembleAll') {
+    group = 'build'
+    description = 'Build debug APKs for all modules → use assembleAllDebug or assembleAllRelease'
+    dependsOn 'assembleAllDebug'
+}

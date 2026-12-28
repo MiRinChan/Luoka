@@ -1,0 +1,246 @@
+{
+  "name": "luoka-script",
+  "displayName": "Luoka script",
+  "description": "Preview Luoka scripts, simulate Android services and export ZIP packages.",
+  "version": "0.1.0",
+  "publisher": "libreluoka",
+  "license": "GPL-3.0",
+  "engines": {
+    "vscode": "^1.88.0"
+  },
+  "categories": [
+    "Debuggers",
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "luoka",
+    "libreluoka",
+    "pocketpy",
+    "android",
+    "script",
+    "preview"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/manifest.json",
+    "onView:luokaStudio.sidebar",
+    "onCommand:luokaStudio.openPreview",
+    "onCommand:luokaStudio.openPreviewBeside",
+    "onCommand:luokaStudio.newScript",
+    "onCommand:luokaStudio.packageZip",
+    "onCommand:luokaStudio.triggerHook",
+    "onCommand:luokaStudio.selectScriptDir"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "luokaStudio",
+          "title": "Luoka script",
+          "icon": "media/luoka-activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "luokaStudio": [
+        {
+          "id": "luokaStudio.sidebar",
+          "name": "Scripts"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "luokaStudio.openPreview",
+        "title": "Open Preview",
+        "category": "Luoka script",
+        "icon": "$(device-mobile)"
+      },
+      {
+        "command": "luokaStudio.openPreviewBeside",
+        "title": "Open Preview Beside Editor",
+        "category": "Luoka script",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "luokaStudio.newScript",
+        "title": "New Script from Template...",
+        "category": "Luoka script",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "luokaStudio.packageZip",
+        "title": "Export Script ZIP",
+        "category": "Luoka script",
+        "icon": "$(package)"
+      },
+      {
+        "command": "luokaStudio.triggerHook",
+        "title": "Trigger Lifecycle Hook...",
+        "category": "Luoka script",
+        "icon": "$(play)"
+      },
+      {
+        "command": "luokaStudio.selectScriptDir",
+        "title": "Select Script Folder...",
+        "category": "Luoka script",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "luokaStudio.addTypeHints",
+        "title": "Add Python Type Hints",
+        "category": "Luoka script"
+      },
+      {
+        "command": "luokaStudio.logs",
+        "title": "Show Logs",
+        "category": "Luoka script",
+        "icon": "$(output)"
+      },
+      {
+        "command": "luokaStudio.trace",
+        "title": "Show RPC Calls",
+        "category": "Luoka script",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "luokaStudio.editMocks",
+        "title": "Edit Mocks",
+        "category": "Luoka script",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "luokaStudio.editStorage",
+        "title": "Edit Storage",
+        "category": "Luoka script",
+        "icon": "$(database)"
+      },
+      {
+        "command": "luokaStudio.resetMocks",
+        "title": "Reset Simulation",
+        "category": "Luoka script",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "luokaStudio.restart",
+        "title": "Restart Preview",
+        "category": "Luoka script",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "luokaStudio.stop",
+        "title": "Stop Preview",
+        "category": "Luoka script",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "luokaStudio.refresh",
+        "title": "Refresh Scripts",
+        "category": "Luoka script",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "luokaStudio.openPreviewBeside",
+          "when": "luokaStudio.active && (resourceExtname == .py || resourceFilename == manifest.json)",
+          "group": "navigation"
+        },
+        {
+          "command": "luokaStudio.packageZip",
+          "when": "luokaStudio.active && (resourceExtname == .py || resourceFilename == manifest.json)",
+          "group": "navigation"
+        },
+        {
+          "command": "luokaStudio.restart",
+          "when": "activeWebviewPanelId == luokaStudio.previewPanel",
+          "group": "navigation@1"
+        },
+        {
+          "command": "luokaStudio.stop",
+          "when": "activeWebviewPanelId == luokaStudio.previewPanel",
+          "group": "navigation@2"
+        },
+        {
+          "command": "luokaStudio.logs",
+          "when": "activeWebviewPanelId == luokaStudio.previewPanel",
+          "group": "navigation@3"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "luokaStudio.newScript",
+          "when": "view == luokaStudio.sidebar",
+          "group": "navigation@1"
+        },
+        {
+          "command": "luokaStudio.selectScriptDir",
+          "when": "view == luokaStudio.sidebar",
+          "group": "navigation@2"
+        },
+        {
+          "command": "luokaStudio.refresh",
+          "when": "view == luokaStudio.sidebar",
+          "group": "navigation@3"
+        }
+      ]
+    },
+    "jsonValidation": [
+      {
+        "fileMatch": "manifest.json",
+        "url": "./schemas/manifest.schema.json"
+      }
+    ],
+    "configuration": {
+      "title": "Luoka script",
+      "properties": {
+        "luokaStudio.runnerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional override path to the native luoka_studio_runner binary."
+        },
+        "luokaStudio.livePreview": {
+          "type": "boolean",
+          "default": true,
+          "description": "Preview unsaved Python and manifest edits while typing. Requires autoReloadOnSave and simulated HTTP."
+        },
+        "luokaStudio.autoReloadOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Refresh the running preview on save. Turn this off to disable all automatic code reloads."
+        },
+        "luokaStudio.allowRealHttp": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow http.request calls without a matching mock rule to hit real HTTP(S) endpoints."
+        }
+      }
+    },
+    "viewsWelcome": [
+      {
+        "view": "luokaStudio.sidebar",
+        "contents": "Open a Luoka script folder or start from a template.\n[Open Folder](command:luokaStudio.selectScriptDir)\n[New Script](command:luokaStudio.newScript)"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "build:native": "bash scripts/build-native.sh",
+    "test": "node --test tests/studio.test.mjs",
+    "build": "bash scripts/build.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.88.0",
+    "typescript": "^5.7.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Preview runs local scripts using PocketPy."
+    }
+  }
+}

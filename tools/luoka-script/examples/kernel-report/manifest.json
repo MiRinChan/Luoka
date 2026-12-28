@@ -1,0 +1,9 @@
+{
+  "manifest_version": 1,
+  "id": "io.example.kernel_report",
+  "name": "内核报告",
+  "description": "读取内核版本，按需导出文本报告。",
+  "version": "1.0.0",
+  "entry": "main.py",
+  "triggers": []
+}

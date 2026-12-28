@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Luoka Test</string>
+    <string name="user_service_context_marker">user-service-context-ready</string>
+</resources>

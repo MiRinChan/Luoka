@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Luoka Script Manifest",
+  "description": "Manifest for a Luoka script ZIP package.",
+  "type": "object",
+  "required": ["manifest_version", "id", "name"],
+  "additionalProperties": false,
+  "properties": {
+    "manifest_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Manifest schema version (must be 1)."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{1,127}$",
+      "description": "Unique reverse-domain script identifier (no '..', no slashes)."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Human-readable script title displayed in Luoka."
+    },
+    "version": {
+      "type": "string",
+      "default": "1.0.0",
+      "description": "Script version string."
+    },
+    "description": {
+      "type": "string",
+      "default": "",
+      "description": "Short description shown on the Script Details screen."
+    },
+    "author": {
+      "type": "string",
+      "default": "",
+      "description": "Author name or handle."
+    },
+    "entry": {
+      "type": "string",
+      "default": "main.py",
+      "pattern": "^[^\\\\/].*\\.py$",
+      "description": "Relative path to the main Python entry file inside the package."
+    },
+    "icon": {
+      "type": "string",
+      "description": "Optional relative path to a PNG/WebP icon inside the package (e.g. assets/icon.png)."
+    },
+    "min_luoka_api": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1,
+      "default": 1,
+      "description": "Minimum Luoka scripting API version required (currently 1)."
+    },
+    "triggers": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Lifecycle triggers declared by the script.",
+      "items": {
+        "type": "string",
+        "enum": ["onStart", "onUnlock", "onBoot", "background"]
+      }
+    }
+  }
+}

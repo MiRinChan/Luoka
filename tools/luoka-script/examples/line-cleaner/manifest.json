@@ -1,0 +1,9 @@
+{
+  "manifest_version": 1,
+  "id": "io.example.line_cleaner",
+  "name": "整理文本",
+  "description": "移除重复行和空行，保留第一次出现的顺序。",
+  "version": "1.0.0",
+  "entry": "main.py",
+  "triggers": []
+}

@@ -1,0 +1,9 @@
+{
+  "manifest_version": 1,
+  "id": "io.example.water_log",
+  "name": "喝水记录",
+  "description": "记录今天喝了几杯水，退出后保留计数。",
+  "version": "1.0.0",
+  "entry": "main.py",
+  "triggers": []
+}

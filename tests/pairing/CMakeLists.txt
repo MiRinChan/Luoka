@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(libreluoka_pairing_tests LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+include(../../naruru/src/main/cpp/cmake/boringssl.cmake)
+add_executable(test_pairing_crypto test_pairing_crypto.cpp)
+target_include_directories(test_pairing_crypto PRIVATE
+    ../../naruru/src/main/cpp ${luoka_boringssl_SOURCE_DIR}/include)
+target_link_libraries(test_pairing_crypto PRIVATE crypto)
+target_compile_options(test_pairing_crypto PRIVATE -Wall -Wextra -Werror)
+enable_testing()
+add_test(NAME pairing_crypto COMMAND test_pairing_crypto)

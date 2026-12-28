@@ -1,0 +1,510 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package io.github.libreluoka.naruru.ui
+
+import android.view.MotionEvent
+import android.view.Window
+import android.widget.Toast
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.libreluoka.naruru.PermissionTouchGuard
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.libreluoka.naruru.R
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import io.github.libreluoka.naruru.ui.components.settingsCanvasColor
+import io.github.libreluoka.naruru.ui.theme.SmoothCornerShape
+import io.github.libreluoka.naruru.ui.theme.NaruruTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+private val BarInsets: WindowInsets
+    @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
+/** Root composable: Material 3 theme, single-stack navigation, dialogs, and diagnostics sheet. */
+@Composable
+fun NaruruApp(
+    state: NaruruUiState,
+    actions: NaruruActions,
+    initialRoute: NavRoute = NavRoute.Home,
+    followStartupConnection: Boolean = false,
+    barInsets: WindowInsets = BarInsets,
+    initialDetailId: String? = null,
+) {
+    NaruruTheme(themeMode = state.settings.themeMode, dynamicColor = state.settings.dynamicColor) {
+        var route by rememberSaveable {
+            mutableStateOf(if (initialRoute == NavRoute.Apps) NavRoute.Home else initialRoute)
+        }
+        var detailId by rememberSaveable { mutableStateOf(initialDetailId) }
+        var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
+        val scriptActions = remember(actions) {
+            object : NaruruActions by actions {
+                override fun openScriptDetails(scriptId: String) {
+                    actions.closeScriptUi()
+                    detailId = scriptId
+                    route = NavRoute.ScriptDetail
+                }
+
+                override fun deleteScript(scriptId: String) {
+                    deleteId = scriptId
+                }
+            }
+        }
+        val pager = rememberPagerState(initialPage = if (initialRoute == NavRoute.Apps) 1 else 0) { 2 }
+        val pageProgress = remember(pager) {
+            { (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f) }
+        }
+        val density = LocalDensity.current
+        var headerHeight by remember { mutableStateOf(60.dp) }
+        val scope = rememberCoroutineScope()
+        val snap = remember { spring<Float>(dampingRatio = 0.92f, stiffness = 380f) }
+        val showPage: (Int) -> Unit = { page ->
+            scope.launch { pager.animateScrollToPage(page, animationSpec = snap) }
+        }
+        // A late Binder can arrive after the splash deadline. User input cancels this effect.
+        if (followStartupConnection) {
+            val connected by rememberUpdatedState(state.server.connected)
+            LaunchedEffect(Unit) {
+                val ready = withTimeoutOrNull(5500L) { snapshotFlow { connected }.first { it } }
+                if (ready == true && route == NavRoute.Home && !pager.isScrollInProgress) {
+                    pager.animateScrollToPage(1, animationSpec = snap)
+                }
+            }
+        }
+        val goHome: () -> Unit = {
+            if (route == NavRoute.ScriptUi) actions.closeScriptUi()
+            if (route == NavRoute.Home) showPage(0) else route = NavRoute.Home
+        }
+        var showWirelessDialog by rememberSaveable { mutableStateOf(false) }
+        var method by rememberSaveable { mutableStateOf<StartMethod?>(null) }
+        var showStopDialog by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(state.server.connected) {
+            if (state.server.connected) {
+                method = null
+                showWirelessDialog = false
+            } else {
+                showStopDialog = false
+            }
+        }
+
+        LaunchedEffect(state.activeScriptUi?.scriptId, route) {
+            if (state.activeScriptUi != null) {
+                method = null
+                route = NavRoute.ScriptUi
+            } else if (route == NavRoute.ScriptUi) route = NavRoute.Home
+        }
+        BackHandler(enabled = route != NavRoute.Home || pager.currentPage == 1, onBack = goHome)
+        BackHandler(enabled = method != null) { method = null }
+
+        val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+        val barColor = MaterialTheme.colorScheme.surfaceContainer
+        val surface = MaterialTheme.colorScheme.surface
+        val top = barInsets.asPaddingValues().calculateTopPadding()
+        val bottom = barInsets.asPaddingValues().calculateBottomPadding()
+        var clearFiles by rememberSaveable { mutableStateOf(false) }
+        // Only the residual drag from a child list crosses a page boundary.
+        // Direct drags on the brand bar stay with the pager at full speed.
+        val resistance = remember(pager, density) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || pageProgress() !in 0.0001f..0.9999f) return Offset.Zero
+                    val moved = -pager.dispatchRawDelta(-available.y * .58f)
+                    return Offset(0f, moved / .58f)
+                }
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput) return Offset(0f, available.y)
+                    return Offset(0f, available.y * .42f)
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    val fraction = pageProgress()
+                    if (fraction <= .0001f || fraction >= .9999f) return Velocity.Zero
+                    val target = when {
+                        available.y < -density.density * 750 -> 1
+                        available.y > density.density * 750 -> 0
+                        fraction > .5f -> 1
+                        else -> 0
+                    }
+                    showPage(target)
+                    return Velocity(0f, available.y)
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = method ?: route,
+                transitionSpec = {
+                    val direction = if (targetState == NavRoute.Home) -1 else 1
+                    (slideInHorizontally(tween(280)) { it * direction / 5 } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(230)) { -it * direction / 7 } + fadeOut(tween(150)))
+                },
+                label = "route-content",
+            ) { target ->
+                val title = when (target) {
+                    is StartMethod -> target.title
+                    NavRoute.ScriptDetail -> R.string.script_details
+                    NavRoute.Settings -> R.string.settings_title
+                    else -> null
+                }
+                val useSettingsCanvas = target == NavRoute.ScriptDetail || target == NavRoute.Settings
+                val scaffoldBg = if (useSettingsCanvas) settingsCanvasColor() else MaterialTheme.colorScheme.surface
+                val hasTopBar = title != null || target == NavRoute.ScriptUi
+                Scaffold(
+                    modifier = if (!hasTopBar) Modifier.fillMaxSize() else {
+                        Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)
+                    },
+                    topBar = {
+                        if (target == NavRoute.ScriptUi) {
+                            state.activeScriptUi?.let { ScriptUiBar(it, scriptActions, goHome, scrollBehavior) }
+                        } else if (title != null) {
+                            TopAppBar(
+                                title = { Text(stringResource(title)) },
+                                navigationIcon = {
+                                    IconButton(onClick = { if (target is StartMethod) method = null else goHome() }) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = stringResource(R.string.action_back),
+                                        )
+                                    }
+                                },
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = scaffoldBg,
+                                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ),
+                                scrollBehavior = scrollBehavior,
+                            )
+                        }
+                    },
+                    containerColor = scaffoldBg,
+                    contentWindowInsets = if (!hasTopBar) WindowInsets(0, 0, 0, 0) else BarInsets,
+                ) { contentPadding ->
+                    when (target) {
+                        is StartMethod -> StartGuide(
+                            method = target, state = state, actions = actions, contentPadding = contentPadding,
+                            onPair = {
+                                if (!state.wireless.notificationActive) actions.discoverWireless()
+                                showWirelessDialog = true
+                            },
+                        )
+                        NavRoute.Home, NavRoute.Apps -> VerticalPager(
+                            state = pager,
+                            pageSpacing = -(headerHeight + top + bottom),
+                            pageNestedScrollConnection = resistance,
+                            modifier = Modifier.fillMaxSize()
+                                .windowInsetsPadding(barInsets.only(WindowInsetsSides.Horizontal))
+                                .drawWithContent {
+                                    drawContent()
+                                    val progress = pageProgress()
+                                    drawRect(lerp(surface, barColor, progress), size = Size(size.width, top.toPx()))
+                                    val barHeight = bottom.toPx()
+                                    if (barHeight > 0f && progress < 1f) {
+                                        drawRect(barColor, topLeft = Offset(0f, size.height - barHeight),
+                                            size = Size(size.width, barHeight),
+                                            alpha = (1f - progress * size.height / barHeight).coerceIn(0f, 1f))
+                                    }
+                                },
+                            flingBehavior = PagerDefaults.flingBehavior(
+                                state = pager,
+                                snapAnimationSpec = snap,
+                                snapPositionalThreshold = 0.32f,
+                            ),
+                        ) { page ->
+                            if (page == 0) {
+                                HomeScreen(
+                                    state = state,
+                                    actions = actions,
+                                    active = pager.settledPage == 0,
+                                    onSelect = { method = it },
+                                    onStop = { clearFiles = false; showStopDialog = true },
+                                    modifier = Modifier.padding(top = top, bottom = headerHeight + bottom),
+                                )
+                            } else {
+                                Column(Modifier.fillMaxSize().padding(top = top)) {
+                                    AppsHeader(
+                                        state = state,
+                                        progress = pageProgress,
+                                        showingApps = pager.currentPage == 1,
+                                        onOpenSettings = { route = NavRoute.Settings },
+                                        onClick = { showPage(1 - pager.currentPage) },
+                                        modifier = Modifier.onSizeChanged { size ->
+                                            headerHeight = with(density) { size.height.toDp() }
+                                        },
+                                    )
+                                    AppsScreen(
+                                        state = state,
+                                        actions = scriptActions,
+                                        onGoHome = { showPage(0) },
+                                        contentPadding = PaddingValues(bottom = bottom),
+                                        fadeHeight = headerHeight * 1.5f,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                        NavRoute.ScriptUi -> state.activeScriptUi?.let {
+                            ScriptUiScreen(it, state, scriptActions, contentPadding)
+                        }
+                        NavRoute.ScriptDetail -> state.scripts.find { it.id == detailId }?.let {
+                            ScriptDetailScreen(it, state.scriptLogEntries, scriptActions, contentPadding)
+                        }
+                        NavRoute.Settings -> SettingsScreen(
+                            state = state,
+                            actions = actions,
+                            onRequestStopServer = { clearFiles = it; showStopDialog = true },
+                            contentPadding = contentPadding,
+                        )
+                    }
+                }
+            }
+
+            state.pendingScriptImport?.let { ScriptImportDialog(it, actions) }
+            state.scripts.find { it.id == deleteId }?.let { script ->
+                ConfirmationDialog(
+                    clear = true,
+                    deleteName = script.name,
+                    onConfirm = {
+                        deleteId = null
+                        if (route == NavRoute.ScriptDetail) goHome()
+                        actions.deleteScript(script.id)
+                    },
+                    onDismiss = { deleteId = null },
+                )
+            }
+            if (showWirelessDialog) {
+                WirelessPairingDialog(
+                    state = state.wireless,
+                    server = state.server,
+                    actions = actions,
+                    onDismiss = { showWirelessDialog = false },
+                )
+            }
+            if (showStopDialog) {
+                ConfirmationDialog(
+                    clear = clearFiles,
+                    onConfirm = {
+                        showStopDialog = false
+                        actions.stopServer(clearFiles)
+                    },
+                    onDismiss = { showStopDialog = false },
+                )
+            }
+            AnimatedVisibility(
+                visible = state.showLogSheet,
+                enter = slideInHorizontally(tween(280)) { it / 4 } + fadeIn(tween(190)),
+                exit = slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(160)),
+                modifier = Modifier.zIndex(1f),
+            ) {
+                DiagnosticsSheet(
+                    state = state,
+                    onCopy = actions::copyText,
+                    onOpenScript = actions::openScript,
+                    onDismiss = { actions.setLogSheetVisible(false) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmationDialog(
+    clear: Boolean,
+    deleteName: String? = null,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val actionShape = SmoothCornerShape(12.dp)
+    val actionPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.padding(horizontal = 12.dp),
+        shape = SmoothCornerShape(36.dp),
+        containerColor = colors.surfaceContainerHigh,
+        title = {
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            DisposableEffect(window) {
+                val previousDim = window?.attributes?.dimAmount
+                window?.setDimAmount(0.32f)
+                onDispose { if (previousDim != null) window.setDimAmount(previousDim) }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(if (deleteName != null) Icons.Rounded.DeleteOutline else Icons.Rounded.PowerSettingsNew, contentDescription = null, tint = colors.onSurfaceVariant)
+                Text(
+                    if (deleteName != null) stringResource(R.string.script_delete_title, deleteName)
+                    else stringResource(if (clear) R.string.clear_confirm else R.string.settings_stop_confirm_title),
+                    style = typography.titleLarge.copy(
+                        fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Normal,
+                    ),
+                )
+            }
+        },
+        text = {
+            Text(
+                if (deleteName != null) stringResource(R.string.script_delete_body)
+                else stringResource(if (clear) R.string.clear_warning else R.string.settings_stop_confirm_body),
+                style = typography.bodyLarge.copy(lineBreak = LineBreak.Heading),
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                modifier = Modifier.widthIn(min = 80.dp),
+                shape = actionShape,
+                contentPadding = actionPadding,
+                colors = if (clear) ButtonDefaults.buttonColors(
+                    containerColor = colors.error,
+                    contentColor = colors.onError,
+                ) else ButtonDefaults.buttonColors(),
+            ) {
+                Text(stringResource(when {
+                    deleteName != null -> R.string.item_delete
+                    clear -> R.string.clear_stop
+                    else -> R.string.settings_stop_confirm
+                }))
+            }
+        },
+        dismissButton = {
+            FilledTonalButton(
+                onClick = onDismiss,
+                modifier = Modifier.widthIn(min = 80.dp),
+                shape = actionShape,
+                contentPadding = actionPadding,
+            ) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ScriptImportDialog(pending: PendingScriptImport, actions: NaruruActions) {
+    Dialog(
+        onDismissRequest = actions::cancelScriptImport,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        val window = (LocalView.current.parent as DialogWindowProvider).window
+        DisposableEffect(window) {
+            window.setHideOverlayWindows(true)
+            window.setDimAmount(0.32f)
+            val original = window.callback
+            val guard = PermissionTouchGuard()
+            window.callback = object : Window.Callback by original {
+                override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                    when (guard.check(event.actionMasked, event.flags)) {
+                        PermissionTouchGuard.Result.Pass -> return original.dispatchTouchEvent(event)
+                        PermissionTouchGuard.Result.Block -> {
+                            val cancel = MotionEvent.obtain(event)
+                            cancel.action = MotionEvent.ACTION_CANCEL
+                            original.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                            Toast.makeText(window.context, R.string.permission_obscured, Toast.LENGTH_SHORT).show()
+                        }
+                        PermissionTouchGuard.Result.Ignore -> Unit
+                    }
+                    return true
+                }
+            }
+            onDispose { window.callback = original }
+        }
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            PermissionDialogCard(
+                state = PermissionDialogUiState(
+                    packageName = pending.id, appLabel = pending.name, userId = 0, icon = pending.icon,
+                    phase = pending.phase, mode = PermissionPromptMode.ScriptImport,
+                    isUpdate = pending.isUpdate,
+                    existingVersion = pending.existingVersion,
+                    incomingVersion = pending.incomingVersion,
+                    addedTriggers = pending.addedTriggers,
+                ),
+                onAllow = actions::confirmScriptImport,
+                onDeny = actions::cancelScriptImport,
+                onRetry = actions::confirmScriptImport,
+                onCancel = actions::cancelScriptImport,
+            )
+        }
+    }
+}

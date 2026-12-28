@@ -1,0 +1,11 @@
+{
+  "manifest_version": 1,
+  "id": "io.example.sim_status",
+  "name": "数据卡状态",
+  "description": "查看默认数据订阅，服务启动时检查它是否可用。",
+  "version": "1.0.0",
+  "entry": "main.py",
+  "triggers": [
+    "onStart"
+  ]
+}

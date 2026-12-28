@@ -1,0 +1,11 @@
+{
+  "manifest_version": 1,
+  "id": "io.github.libreluoka.rish",
+  "name": "rish",
+  "version": "1.0.0",
+  "description": "Export rish files for terminal apps such as Termux",
+  "author": "LibreLuoka",
+  "entry": "main.py",
+  "min_luoka_api": 1,
+  "triggers": []
+}

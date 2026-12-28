@@ -1,0 +1,42 @@
+# Local Android SDK pointer
+local.properties
+
+# Build outputs and caches
+build/
+*/build/
+.gradle/
+.cxx/
+
+# Android packaging outputs
+*.apk
+*.aab
+
+# CMake/Ninja scratch files
+CMakeCache.txt
+CMakeFiles/
+.ninja_deps
+.ninja_log
+compile_commands.json
+
+# Editor/OS noise
+.idea/*
+!.idea/runConfigurations/
+*/.idea/
+.project
+.classpath
+.settings/
+.vscode/
+.worktrees/
+.codex-attachments/
+bugreport-*.zip
+*.swp
+*~
+
+# Local test runs and archived compatibility evidence
+/.local-evidence/
+
+# Local agent tooling
+/AGENTS.md
+/tools/agentic-android-vm/
+/scripts/check-task-anchors.sh
+/scripts/test-task-anchor-gate.sh

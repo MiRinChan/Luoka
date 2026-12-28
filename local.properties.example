@@ -1,0 +1,2 @@
+# Point this at your Android SDK directory (Android SDK 37 + NDK 29.0.14206865).
+sdk.dir=/path/to/Android/Sdk

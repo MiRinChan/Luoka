@@ -1,0 +1,39 @@
+美术作品许可证
+
+Copyright (c) 2026 MiRinChan 或 其他版权持有人
+
+对于本项目的任何美术作品文件及数据（定义：非代码部分的内容
+——包括但不限于：注释里的像素画、位图、矢量图），无论是否包
+括源文件，均不允许在未经相应著作权人事先许可的情况下处置美
+术作品文件及数据（包括但不限于：使用、拷贝、合并、发布、分
+发、再许可、交易（无论是否涉及金钱）、以及再授权其他人）。
+
+上述文本及版权声明必须包含在经许可制作的所有副本以及实质成
+分中。
+
+美术作品文件及数据均按原样提供，没有任何形式的明示或暗示的
+保证，包括但不限于对适销性、特定用途的适用性和不侵权的保证。
+
+对于未附有其他许可声明的美术作品文件及数据，本许可证旨在保
+留权利，而非授予使用许可。
+
+==========================================================
+应用此许可的文件列表
+
+注：此列表仅供参考，若存在未被列入此列表的美术作品文件及数
+据，也受本许可证约束。
+
+注二：这里不是正文，不构成本许可证条款，仅用于说明许可证适
+用范围。
+==========================================================
+本仓库中的 Luoka 应用图标（LibreLuoka 手写字标及其背景）属于美术
+作品，按本许可证保留所有权利，不随项目代码的 GPLv3 许可证授予复
+用许可。
+
+- artwork/LibreLuoka.svg
+- naruru/src/main/res/drawable/ic_launcher_background.xml
+- naruru/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+- naruru/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png
+- naruru/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher_foreground.png
+- naruru/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher_monochrome.png
+==========================================================

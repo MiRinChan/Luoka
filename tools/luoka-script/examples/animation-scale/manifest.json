@@ -1,0 +1,8 @@
+{
+  "manifest_version": 1,
+  "id": "io.example.animation_scale",
+  "name": "动画时长",
+  "version": "1.0.0",
+  "entry": "main.py",
+  "triggers": []
+}

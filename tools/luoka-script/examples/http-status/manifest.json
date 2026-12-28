@@ -1,0 +1,9 @@
+{
+  "manifest_version": 1,
+  "id": "io.example.http_status",
+  "name": "HTTP响应检查",
+  "description": "按需请求示例站点，查看状态码和响应片段。",
+  "version": "1.0.0",
+  "entry": "main.py",
+  "triggers": []
+}

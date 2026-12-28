@@ -1,0 +1,151 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      signed_release_follows:
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  host-and-gates:
+    name: Host Tests and Static Gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ripgrep
+
+      - name: Check hidden API usage
+        run: |
+          scripts/check-hidden-api.sh
+
+      - name: Run host C++ tests
+        run: scripts/test-host.sh
+
+      - name: Run server Java and script tests
+        run: scripts/test-java.sh
+
+      - name: Run BoringSSL pairing crypto tests
+        run: scripts/test-pairing.sh
+
+  android-build:
+    name: Android Unit Tests and APK Builds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Gradle and Android user directories
+        run: |
+          echo "GRADLE_USER_HOME=$RUNNER_TEMP/gradle-home" >> "$GITHUB_ENV"
+          echo "ANDROID_USER_HOME=$RUNNER_TEMP/android-user-home" >> "$GITHUB_ENV"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ripgrep
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/gradle-home/caches
+            ${{ runner.temp }}/gradle-home/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Install Android SDK components
+        run: |
+          ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "ndk;29.0.14206865" \
+            "cmake;3.22.1"
+
+      - name: Verify Android toolchain
+        run: scripts/check-env.sh
+
+      - name: Run Naruru JVM unit tests
+        run: ./gradlew :naruru:testDebugUnitTest
+
+      - name: Build Debug APKs
+        run: scripts/build-apk.sh debug
+
+      - name: Verify release signing fails closed without credentials
+        run: |
+          if ./gradlew verifyReleaseSigning; then
+            echo "verifyReleaseSigning unexpectedly succeeded without credentials" >&2
+            exit 1
+          fi
+
+      - name: Verify Release packaging with ephemeral keystore
+        if: ${{ !inputs.signed_release_follows }}
+        run: |
+          keystore_dir="$(mktemp -d "$RUNNER_TEMP/libreluoka-ci-keystore.XXXXXX")"
+          trap 'rm -rf -- "$keystore_dir"' EXIT
+          keystore_path="$keystore_dir/ephemeral.keystore"
+          keytool -genkeypair -v \
+            -keystore "$keystore_path" \
+            -storetype PKCS12 \
+            -storepass ci-ephemeral-pass \
+            -keypass ci-ephemeral-pass \
+            -alias ci-release \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 1 \
+            -dname "CN=LibreLuoka CI, OU=Build, O=LibreLuoka, L=None, S=None, C=XX"
+          LIBRELUOKA_RELEASE_KEYSTORE="$keystore_path" \
+          LIBRELUOKA_RELEASE_STORE_PASSWORD="ci-ephemeral-pass" \
+          LIBRELUOKA_RELEASE_KEY_ALIAS="ci-release" \
+          LIBRELUOKA_RELEASE_KEY_PASSWORD="ci-ephemeral-pass" \
+            scripts/build-apk.sh release
+
+      - name: Upload Debug APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-apks
+          path: |
+            naruru/build/outputs/apk/debug/naruru-debug.apk
+            testclient/build/outputs/apk/debug/testclient-debug.apk
+          retention-days: 14

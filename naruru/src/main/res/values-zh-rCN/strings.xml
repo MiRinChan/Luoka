@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Luoka</string>
+
+    <!-- 授权弹窗 -->
+    <string name="permission_access_title">%1$s 想要访问 Luoka</string>
+    <string name="permission_access_warning">允许后，%1$s 可以获取&lt;b&gt;你的屏幕、你的相册、你的聊天记录、你的银行账户信息&lt;/b&gt;。并可以在你睡觉时，&lt;b&gt;点击屏幕、发送消息、修改设置&lt;/b&gt;。</string>
+    <string name="permission_access_duration">允许后你可以在 Luoka 中撤销权限。</string>
+    <string name="permission_obscured">窗口被遮挡。请关闭悬浮窗后重试。</string>
+    <string name="permission_action_allow">允许</string>
+    <string name="permission_action_dont_allow">不允许</string>
+    <string name="permission_action_retry">重试</string>
+    <string name="permission_status_applying">正在应用决定…</string>
+    <string name="permission_status_failed">应用决定失败，服务端可能不可用。请重试或取消。</string>
+
+    <!-- Root 启动通知 -->
+    <string name="root_startup_title">正在通过 Root 启动 Luoka</string>
+    <string name="root_startup_notification">正在恢复特权服务，结果将记录在启动日志中。</string>
+
+    <!-- 无线调试配对服务与弹窗 -->
+    <string name="home_count_short">%1$d 项</string>
+    <string name="home_connection_recovery">请重新启动 Luoka。若仍无法连接，可打开服务日志排查原因。</string>
+    <string name="wireless_search_pairing">正在搜索配对服务</string>
+    <string name="wireless_found_pairing">已找到配对服务</string>
+    <string name="wireless_finding_paired">正在查找已配对的设备…</string>
+    <string name="wireless_not_found">未找到已配对的设备。请连接Wi-Fi，开启无线调试后重试。</string>
+    <string name="wireless_pair_success">配对成功。请返回Luoka，点按“启动”。</string>
+    <string name="home_wireless_paired">已配对 · 需连接Wi-Fi</string>
+    <string name="wireless_reply_step">保持配对窗口打开。下拉通知栏，在Luoka的“已找到配对服务”通知中点按“输入配对码”，发送6位数字。</string>
+    <string name="wireless_running_step">Luoka已在运行。配对成功后即可关闭通知。</string>
+    <string name="wireless_start_step">配对成功后，回到Luoka点按“启动”。手机重启后通常只需重新启动服务。</string>
+    <string name="wireless_enable_notifications">开启配对通知</string>
+    <string name="wireless_inactive">搜索已停止</string>
+    <string name="wireless_help">配对遇到问题？</string>
+    <string name="wireless_troubleshooting">找不到开发者选项时，在“关于手机”中连续点按7次“版本号”。若搜索一直没有结果，请检查Wi-Fi，并允许Luoka访问本地网络、在后台运行和发送配对通知。</string>
+    <string name="wireless_found">发现设备：%1$s</string>
+    <string name="wireless_paired">设备已配对</string>
+    <string name="wireless_searching">正在查找无线调试服务…</string>
+    <string name="wireless_connecting">正在连接已配对的设备…</string>
+    <string name="wireless_started">启动命令已执行</string>
+    <string name="wireless_network_denied">请在应用设置中允许Luoka访问本地网络。</string>
+    <string name="wireless_network_needed">请允许访问本地网络以发现设备。</string>
+    <string name="wireless_notifications_needed">如需在系统设置中通过通知输入配对码，请开启通知。</string>
+    <string name="wireless_operation_busy">请等待当前操作完成。</string>
+    <string name="wireless_pair_failed">配对失败。请重新搜索并使用新的配对码。</string>
+    <string name="wireless_start_failed">启动失败。请检查连接端口和配对状态后重试。</string>
+    <string name="wireless_background_failed">无法在后台配对。请重新打开配对界面后重试。</string>
+    <string name="wireless_discovery_failed">请检查Wi-Fi和无线调试，然后重新搜索。</string>
+    <string name="expanded">已展开</string>
+    <string name="collapsed">已收起</string>
+
+    <string name="wireless_pairing_title">无线调试配对</string>
+    <string name="wireless_pairing_wait">在“无线调试”中点按“使用配对码配对设备”。</string>
+    <string name="wireless_pairing_reply_hint">保持系统配对窗口打开，在此回复6位配对码。</string>
+    <string name="wireless_pairing_enter_code">输入配对码</string>
+    <string name="wireless_pairing_busy">正在与此设备配对…</string>
+    <string name="wireless_pairing_invalid_code">请输入配对窗口中的六位数字。</string>
+    <string name="wireless_pairing_expired">配对等待已超时，请重新发现服务。</string>
+    <string name="wireless_pairing_cancelled">已取消配对发现。</string>
+    <string name="wireless_connect_endpoint">连接地址（主机:端口）</string>
+    <string name="wireless_discover_button">重新搜索</string>
+    <string name="wireless_dialog_guidance">连接Wi-Fi。在开发者选项中开启“无线调试”，点按“使用配对码配对设备”。</string>
+    <string name="wireless_pair_button">配对</string>
+
+    <!-- 顶部栏与通用操作 -->
+    <string name="action_back">返回</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_close">关闭</string>
+    <string name="common_copy">复制</string>
+    <string name="copy_command">复制命令</string>
+    <string name="copied">已复制</string>
+
+    <!-- 首页卡片 -->
+    <string name="home_status_running">Luoka 正在运行</string>
+    <string name="mode_short_root">root</string>
+    <string name="mode_short_adb">adb</string>
+    <string name="mode_short_uid">UID %1$d</string>
+    <string name="home_status_stopped">Luoka 未运行</string>
+    <string name="hero_connection_problem">连接异常</string>
+
+    <string name="home_wireless_title">无线调试</string>
+    <string name="home_wireless_body">需连接Wi-Fi</string>
+    <string name="home_method_action">%1$s，%2$s</string>
+    <string name="home_action_pairing">配对设备</string>
+    <string name="home_action_start">启动</string>
+    <string name="home_action_developer_options">开发者选项</string>
+
+    <string name="home_adb_title">连接电脑</string>
+    <string name="home_action_view_command">查看命令</string>
+
+    <string name="home_root_title">Root</string>
+    <string name="home_root_body">需要Root权限</string>
+    <string name="root_starting">正在启动…</string>
+    <string name="root_starting_hint">正在通过 Root 启动服务，等待 Binder 就绪…</string>
+
+    <!-- ADB 指令弹窗 -->
+    <string name="adb_dialog_title">使用 adb 启动</string>
+    <string name="adb_dialog_desc">将设备连接到电脑并开启 USB 调试，然后运行以下命令：</string>
+    <string name="adb_dialog_reboot_note">每次设备重启后都需要重新运行此命令。</string>
+
+    <!-- 授权应用页 -->
+    <string name="apps_title">脚本与应用</string>
+    <string name="app_status_allowed">已允许</string>
+    <string name="app_status_denied">已拒绝</string>
+    <string name="app_status_undecided">未决定</string>
+    <string name="app_status_not_requested">未请求</string>
+    <string name="app_status_applying">正在应用…</string>
+    <string name="app_status_updating">正在更新…</string>
+    <string name="app_status_failed">更新失败</string>
+    <string name="app_uid">UID %1$d</string>
+    <string name="app_user">用户 %1$d</string>
+    <string name="app_mode_root">Root</string>
+    <string name="app_mode_shell">Shell</string>
+    <string name="app_mode_module">模块</string>
+    <string name="apps_empty_title">暂无脚本或应用</string>
+    <string name="apps_empty_body">导入的脚本和请求授权的应用会显示在这里。</string>
+    <string name="apps_offline_body">请先启动 Luoka 服务，再管理授权应用。</string>
+    <string name="apps_go_home">返回首页</string>
+
+    <!-- 设置页 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_startup">启动</string>
+    <string name="settings_root_auto_start">开机时通过 Root 启动</string>
+    <string name="settings_root_auto_start_desc">授予 Root 权限后即可开机启动。</string>
+    <string name="settings_diagnostics">诊断</string>
+    <string name="tools_diagnostics">服务日志</string>
+    <string name="tools_diagnostics_desc">查看启动记录和错误。</string>
+    <string name="settings_server_control">服务</string>
+    <string name="settings_stop_server">停止 Luoka</string>
+    <string name="settings_stop_server_desc">停止服务并断开连接。</string>
+    <string name="settings_stop_confirm_title">停止 Luoka？</string>
+    <string name="settings_stop_confirm_body">在重新启动服务之前，使用 Luoka 的应用将无法访问。</string>
+    <string name="settings_stop_confirm">停止</string>
+
+    <!-- 诊断面板 -->
+    <string name="logs_title">日志</string>
+    <string name="logs_empty_body">启动服务后，日志会显示在这里。</string>
+    <string name="clear_stop">清理并停止</string>
+    <string name="clear_desc">移除服务文件并停止Luoka。</string>
+    <string name="clear_confirm">清理文件并停止？</string>
+    <string name="clear_warning">将移除/data/local/tmp中的Luoka DEX、JNI库和启动器，并断开应用连接。授权、配对和日志会保留。下次启动时会重新部署文件。</string>
+    <string name="clear_incomplete">Luoka已停止，部分服务文件未能移除。</string>
+    <string name="clear_complete">已移除服务文件并停止Luoka。</string>
+    <string name="stop_failed">操作未完成。请检查服务状态，并确认服务与Luoka版本一致。</string>
+    <string name="stop_complete">Luoka已停止</string>
+    <string name="logs_search">搜索日志</string>
+    <string name="logs_pause">暂停更新</string>
+    <string name="logs_resume">继续更新</string>
+    <string name="logs_copy">复制筛选结果</string>
+    <string name="logs_paused">已暂停 · %1$d条</string>
+    <string name="logs_paused_label">已暂停</string>
+    <string name="logs_previous">上次运行 · %1$d条</string>
+    <string name="logs_previous_label">上次运行</string>
+    <string name="logs_count">共%1$d条</string>
+    <string name="logs_level_info">信息</string>
+    <string name="logs_level_warn">警告</string>
+    <string name="logs_level_error">错误</string>
+    <string name="logs_level_notify">通知</string>
+    <string name="time_just_now">刚刚</string>
+    <string name="time_minutes_ago">%1$d 分钟前</string>
+    <string name="time_hours_ago">%1$d 小时前</string>
+    <string name="time_days_ago">%1$d 天前</string>
+    <string name="logs_errors">错误+</string>
+    <string name="logs_warn_and_above">警告及以上</string>
+    <string name="logs_no_matches">没有匹配的日志</string>
+    <string name="logs_recent">最近日志</string>
+    <string name="logs_all">查看全部</string>
+    <string name="method_wireless">无线调试</string>
+    <string name="method_computer">电脑ADB</string>
+    <string name="apps_short">应用</string>
+    <string name="logs_repeated">展开全部%1$d条相同记录</string>
+    <string name="logs_collapse">收起%1$d条相同记录</string>
+    <string name="home_start_via">选择启动方式</string>
+    <string name="home_another_device">其他设备</string>
+    <string name="home_running_banner">Luoka正在运行。</string>
+    <string name="home_tap_stop">点击横幅停止</string>
+    <string name="home_stopping">正在停止…</string>
+    <string name="guide_root_title">授予Root权限</string>
+    <string name="guide_root_body">请在Root管理器中允许Luoka使用Root权限启动服务。</string>
+    <string name="guide_root_request">请求授权</string>
+    <string name="guide_root_failed">启动失败。请检查Root授权后重试。</string>
+    <string name="guide_retry">重新检查</string>
+    <string name="guide_connect">连接设备</string>
+    <string name="guide_connect_body">在本机开启USB调试，用数据线连接已安装ADB的设备，并在本机允许USB调试。</string>
+    <string name="guide_command">运行命令</string>
+    <string name="guide_command_body">在另一台设备的终端执行以下命令。保持Luoka打开即可查看启动结果。</string>
+    <string name="guide_wifi">开启无线调试</string>
+    <string name="guide_wifi_body">连接Wi-Fi，在开发者选项中开启无线调试。</string>
+    <string name="guide_open_settings">打开系统设置</string>
+    <string name="guide_pair">配对此设备</string>
+    <string name="guide_pair_body">在这里开始配对。保持系统配对码窗口打开，下拉通知栏，在Luoka通知中回复6位配对码。</string>
+    <string name="guide_paired">已配对，可跳过这一步。</string>
+    <string name="guide_pair_again">重新配对</string>
+    <string name="guide_launch">启动Luoka</string>
+    <string name="guide_done">完成</string>
+    <string name="check_service">正在检查Luoka服务…</string>
+    <string name="show_methods">查看启动方式</string>
+    <string name="home_items">总 %1$d 项脚本与应用</string>
+    <string name="logs_notify">通知</string>
+    <string name="logs_notify_tag">通知</string>
+    <string name="logs_filter_all">全部</string>
+    <string name="logs_empty_notify">暂无脚本通知</string>
+    <string name="script_notification_channel_name">脚本通知</string>
+    <string name="script_import_title">%1$s 想要导入到 Luoka</string>
+    <string name="script_import_warning">导入后，%1$s 可以获取&lt;b&gt;你的屏幕、你的相册、你的聊天记录、你的银行账户信息&lt;/b&gt;。并可以在你睡觉时，&lt;b&gt;点击屏幕、发送消息、修改设置&lt;/b&gt;。</string>
+    <string name="script_replace_warning">替换后，%1$s 可以获取&lt;b&gt;你的屏幕、你的相册、你的聊天记录、你的银行账户信息&lt;/b&gt;。并可以在你睡觉时，&lt;b&gt;点击屏幕、发送消息、修改设置&lt;/b&gt;。</string>
+    <string name="script_replace_title">更新脚本%1$s</string>
+    <string name="script_replace">替换</string>
+    <string name="script_dont_replace">不替换</string>
+    <string name="script_replace_duration">替换后保留脚本当前的启用或停用状态。</string>
+    <string name="script_versions">%1$s → %2$s</string>
+    <string name="script_added_triggers">新增触发器默认关闭。你可以在脚本详情中启用。</string>
+    <string name="script_source_large">%1$s超过了单个Python文件的2 MiB上限。</string>
+    <string name="script_import_duration">导入后你可以在 Luoka 中禁用或删除。</string>
+    <string name="script_import_action_import">导入</string>
+    <string name="script_import_action_dont_import">不导入</string>
+    <string name="script_import">导入脚本</string>
+    <string name="item_open">打开</string>
+    <string name="item_details">详情</string>
+    <string name="item_uninstall">卸载</string>
+    <string name="item_delete">删除</string>
+    <string name="app_action_unavailable">此应用不支持该操作。</string>
+    <string name="script_details">脚本详情</string>
+    <string name="script_triggers">触发器</string>
+    <string name="script_start">服务启动时运行</string>
+    <string name="script_unlock">设备解锁时运行</string>
+    <string name="script_boot">设备启动时运行</string>
+    <string name="script_background">后台持续监听</string>
+    <string name="script_recent">最近记录</string>
+    <string name="script_empty">暂无记录</string>
+    <string name="script_actions">操作</string>
+    <string name="script_open">打开脚本</string>
+    <string name="script_reimport">重新导入脚本</string>
+    <string name="script_delete">删除脚本</string>
+    <string name="script_delete_title">删除“%1$s”？</string>
+    <string name="script_delete_body">此设备上的脚本文件和相关设置将一并删除。</string>
+    <string name="script_store_error">无法读取或保存脚本。请检查文件访问权限和剩余空间后重试。</string>
+    <string name="script_too_large">请选择不超过1 MB的ZIP文件。更大的脚本建议做成独立应用。</string>
+    <string name="script_unpacked_large">解压后的文件超过4 MB。请选择更小的脚本包。</string>
+    <string name="script_unsafe">压缩包中有不安全或重复的路径。请选择其他脚本包。</string>
+    <string name="script_bad_zip">请选择包含不超过128个条目的有效ZIP文件。</string>
+    <string name="script_no_manifest">请将manifest.json放在压缩包根目录。</string>
+    <string name="script_bad_manifest">请检查manifest.json的格式和字段。</string>
+    <string name="script_unsupported">脚本与当前Luoka版本不兼容。请选择兼容的脚本包。</string>
+    <string name="script_no_entry">缺少Python入口文件。请检查脚本包。</string>
+    <string name="script_no_icon">缺少指定的图标文件。请检查脚本包。</string>
+    <string name="script_importing">正在导入脚本…</string>
+    <string name="script_import_failed">导入失败</string>
+    <string name="script_ui_tag">脚本</string>
+    <string name="script_ui_run">立即运行</string>
+    <string name="script_ui_enabled">已启用</string>
+    <string name="script_ui_disabled">已停用</string>
+</resources>
