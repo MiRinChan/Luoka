@@ -48,13 +48,14 @@ ext.libreluokaReleaseSigningMissing = releaseSigningVariables.findAll { key, var
 }.values() as List
 ext.libreluokaReleaseSigningConfigured = ext.libreluokaReleaseSigningMissing.isEmpty()
 
+def signingConfigured = ext.libreluokaReleaseSigningConfigured
+def signingMissing = new ArrayList<>(ext.libreluokaReleaseSigningMissing)
+def configuredStore = signingConfigured ? file(ext.libreluokaReleaseSigning.storeFile) : null
+def repositoryDir = projectDir.canonicalFile
+
 tasks.register('verifyReleaseSigning') {
     group = 'verification'
     description = 'Fail closed unless external release signing credentials are complete'
-    def signingConfigured = ext.libreluokaReleaseSigningConfigured
-    def signingMissing = new ArrayList<>(ext.libreluokaReleaseSigningMissing)
-    def configuredStore = signingConfigured ? file(ext.libreluokaReleaseSigning.storeFile) : null
-    def repositoryDir = projectDir.canonicalFile
     doLast {
         if (!signingConfigured) {
             throw new GradleException('Release signing requires environment variables: '
