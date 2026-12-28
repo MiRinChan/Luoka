@@ -6,7 +6,7 @@ Luoka让Android应用通过Shizuku API使用ADB或Root权限。你可以逐个�
 
 ## 开始使用
 
-当前预览版0.2.0支持Android 16和17。无线调试需要Wi-Fi，无需电脑。也可以用电脑上的ADB启动服务，或在已取得Root权限的设备上直接启动。
+当前预览版0.2.1支持Android 16和17。无线调试需要Wi-Fi，无需电脑。也可以用电脑上的ADB启动服务，或在已取得Root权限的设备上直接启动。
 
 1. 安装`naruru-release.apk`，打开Luoka。
 2. 选择启动方式，按屏幕提示启动服务。

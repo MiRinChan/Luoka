@@ -25,9 +25,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import io.github.libreluoka.naruru.R
@@ -227,11 +231,25 @@ internal fun AppsHeader(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(
-                    painter = painterResource(R.mipmap.ic_launcher),
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                )
+                val context = LocalContext.current
+                val iconSizePx = with(LocalDensity.current) { 36.dp.roundToPx() }.coerceAtLeast(1)
+                val appIcon = remember(context, iconSizePx) {
+                    context.getDrawable(R.mipmap.ic_launcher)?.let { drawable ->
+                        val bitmap = Bitmap.createBitmap(iconSizePx, iconSizePx, Bitmap.Config.ARGB_8888)
+                        val previousBounds = drawable.copyBounds()
+                        drawable.setBounds(0, 0, iconSizePx, iconSizePx)
+                        drawable.draw(Canvas(bitmap))
+                        drawable.setBounds(previousBounds)
+                        bitmap.asImageBitmap()
+                    }
+                }
+                if (appIcon != null) {
+                    Image(
+                        bitmap = appIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.brand_name), style = MaterialTheme.typography.titleMedium)
