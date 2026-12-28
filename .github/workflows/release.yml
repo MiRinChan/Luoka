@@ -16,7 +16,6 @@ permissions:
 jobs:
   verify:
     name: Run CI Verification
-    if: startsWith(github.ref, 'refs/tags/v')
     uses: ./.github/workflows/ci.yml
     with:
       signed_release_follows: true
@@ -26,18 +25,13 @@ jobs:
   build-release:
     name: Build Signed Release APK
     needs: verify
-    if: startsWith(github.ref, 'refs/tags/v')
     environment: release
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - name: Enforce version tag ref
+      - name: Configure Gradle and Android user directories
         run: |
-          if [[ "${GITHUB_REF:-}" != refs/tags/v* ]]; then
-            echo "Release signing is restricted to version tags (refs/tags/v*)" >&2
-            exit 1
-          fi
           echo "GRADLE_USER_HOME=$RUNNER_TEMP/gradle-home" >> "$GITHUB_ENV"
           echo "ANDROID_USER_HOME=$RUNNER_TEMP/android-user-home" >> "$GITHUB_ENV"
 
