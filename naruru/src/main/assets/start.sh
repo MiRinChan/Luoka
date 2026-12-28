@@ -323,9 +323,6 @@ if canonical_process_running; then
         echo "[Luoka] Server stopped"
         exit 0
     fi
-    if [ "$EXISTING_UID" = "$CURRENT_UID" ]; then
-        exit 0
-    fi
 fi
 
 if ! acquire_lock; then
@@ -348,9 +345,11 @@ if canonical_process_running; then
         exit 0
     fi
     if [ "$EXISTING_UID" = "$CURRENT_UID" ]; then
-        exit 0
+        stop_existing_server \
+            "[Luoka] Restarting canonical server: pid=$EXISTING_PID uid=$EXISTING_UID" || exit 5
+    else
+        stop_existing_for_mode_switch || exit 5
     fi
-    stop_existing_for_mode_switch || exit 5
 fi
 rm -f "$PID_FILE"
 if [ "$STOP_ONLY" -eq 1 ]; then

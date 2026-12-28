@@ -149,17 +149,25 @@ printf 'Uid:\t%s\t%s\t%s\t%s\n' "$(id -u)" "$(id -u)" "$(id -u)" "$(id -u)" \
   > "$tmp_dir/proc/4242/status"
 printf '4242 777 %s\n' "$(id -u)" > "$tmp_dir/server.pid"
 rm -f "$marker"
+# An explicit start stops an existing server of the same UID and relaunches.
+set +e
 already_running_output="$(
   PATH="$tmp_dir/bin:$PATH" APP_PROCESS_MARKER="$marker" \
     /bin/sh "$test_script" --background 2>&1
 )"
-if [[ "$already_running_output" != *'Canonical server already running: pid=4242'* ]]; then
+set -e
+if [[ "$already_running_output" != *'Restarting canonical server: pid=4242'* ]]; then
   printf '%s\n' "$already_running_output" >&2
-  fail "start.sh did not reuse the matching canonical process"
+  fail "start.sh did not restart the existing canonical process"
 fi
-if [[ -e "$marker" ]]; then
-  fail "start.sh launched a duplicate canonical process"
-fi
+
+# Restore fake server metadata for the automatic (--if-stopped) test.
+mkdir -p "$tmp_dir/proc/4242"
+printf '/system/bin/app_process\0/system/bin\0LibreLuokaHybridServer\0--all\0' \
+  > "$tmp_dir/proc/4242/cmdline"
+printf '4242 (app_process) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777\n' \
+  > "$tmp_dir/proc/4242/stat"
+rm -f "$marker"
 
 # An automatic root attempt must preserve an existing server of another UID.
 printf 'Uid:\t2000\t2000\t2000\t2000\n' > "$tmp_dir/proc/4242/status"

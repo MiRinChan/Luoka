@@ -9,7 +9,7 @@ import io.github.libreluoka.naruru.scripts.ScriptUiSessionState
 const val ADB_START_COMMAND =
     "adb shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/files/start.sh --background --all"
 
-const val APP_VERSION_NAME = "0.2.2"
+const val APP_VERSION_NAME = "0.2.3"
 const val APP_PACKAGE_NAME = "moe.shizuku.privileged.api"
 
 /** Single-stack destinations navigated from Home. */

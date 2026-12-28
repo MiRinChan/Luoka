@@ -158,6 +158,7 @@ private fun StartMenu(
             }
         }
         if (state.server.diagnostics.isNotBlank()) {
+            val staleManager = state.server.diagnostics.contains("is not the current trusted manager uid")
             Surface(
                 shape = NaruruCorners.card,
                 color = colors.errorContainer,
@@ -176,12 +177,18 @@ private fun StartMenu(
                     ) {
                         Icon(Icons.Rounded.ErrorOutline, contentDescription = null, modifier = Modifier.size(20.dp))
                         Text(
-                            stringResource(R.string.hero_connection_problem),
+                            stringResource(
+                                if (staleManager) R.string.hero_stale_server
+                                else R.string.hero_connection_problem,
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                         )
                     }
                     Text(
-                        stringResource(R.string.home_connection_recovery),
+                        stringResource(
+                            if (staleManager) R.string.home_stale_server_recovery
+                            else R.string.home_connection_recovery,
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onErrorContainer.copy(alpha = 0.88f),
                         modifier = Modifier.padding(end = 6.dp),

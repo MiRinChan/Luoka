@@ -21,6 +21,7 @@
     <!-- Wireless pairing service & dialog -->
     <string name="home_count_short">%1$d items</string>
     <string name="home_connection_recovery">Try starting Luoka again. If it still fails, check the service logs.</string>
+    <string name="home_stale_server_recovery">Luoka was reinstalled with a new app ID, so the running server rejects it. Restart via Root to replace the old process, or stop it from ADB.</string>
     <string name="wireless_search_pairing">Searching for pairing service</string>
     <string name="wireless_found_pairing">Pairing service found</string>
     <string name="wireless_finding_paired">Looking for the paired device…</string>
@@ -78,6 +79,7 @@
     <string name="mode_short_uid">UID %1$d</string>
     <string name="home_status_stopped">Luoka is not running</string>
     <string name="hero_connection_problem">Connection problem</string>
+    <string name="hero_stale_server">Previous server is still running</string>
 
     <string name="home_wireless_title">Wireless ADB</string>
     <string name="home_wireless_body">Wi-Fi required</string>

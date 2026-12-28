@@ -20,6 +20,7 @@
     <!-- 无线调试配对服务与弹窗 -->
     <string name="home_count_short">%1$d 项</string>
     <string name="home_connection_recovery">请重新启动 Luoka。若仍无法连接，可打开服务日志排查原因。</string>
+    <string name="home_stale_server_recovery">Luoka 重装后应用 UID 已变化，旧服务端拒绝了连接。请通过 Root 重新启动以自动替换旧进程，或通过 ADB 停止旧进程。</string>
     <string name="wireless_search_pairing">正在搜索配对服务</string>
     <string name="wireless_found_pairing">已找到配对服务</string>
     <string name="wireless_finding_paired">正在查找已配对的设备…</string>
@@ -77,6 +78,7 @@
     <string name="mode_short_uid">UID %1$d</string>
     <string name="home_status_stopped">Luoka 未运行</string>
     <string name="hero_connection_problem">连接异常</string>
+    <string name="hero_stale_server">旧服务端仍在运行</string>
 
     <string name="home_wireless_title">无线调试</string>
     <string name="home_wireless_body">需连接Wi-Fi</string>
