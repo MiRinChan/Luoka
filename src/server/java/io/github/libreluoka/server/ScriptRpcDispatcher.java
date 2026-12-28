@@ -270,7 +270,12 @@ final class ScriptRpcDispatcher {
             if (encoded.length() > 131072) throw new IllegalArgumentException("Response too large");
             return "{\"ok\":true,\"result\":" + encoded + "}";
         } catch (Exception | LinkageError e) {
-            Throwable cause = e.getCause() == null ? e : e.getCause();
+            Throwable cause = e;
+            while (cause.getCause() != null
+                    && (cause instanceof java.util.concurrent.ExecutionException
+                    || cause instanceof java.lang.reflect.InvocationTargetException)) {
+                cause = cause.getCause();
+            }
             String message = cause.toString();
             return ScriptRpcJson.encode(Map.of("ok", false, "error", message.substring(0, Math.min(4096, message.length()))));
         }

@@ -119,6 +119,11 @@ public final class ScriptRpcDispatcherTest {
         check(data.equals(ScriptRpcJson.parse(ScriptRpcJson.encode(data))));
         for (String invalid : List.of("01", "[1,]", "{}", "null", "{\"x\":1,\"x\":2}"))
             check(dispatcher.dispatch("settings.put", invalid).contains("error"));
+        var wrapped = new ScriptRpcDispatcher((method, payload, command, timeout, handles) -> {
+            throw new java.lang.reflect.InvocationTargetException(new SecurityException("denied"));
+        });
+        String wrappedErr = wrapped.dispatch("java.invoke", "{}");
+        check(wrappedErr.contains("SecurityException: denied"));
         System.out.println("ScriptRpcDispatcherTest passed");
     }
 }
