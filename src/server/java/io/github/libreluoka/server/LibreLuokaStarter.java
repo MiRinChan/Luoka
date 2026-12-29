@@ -8,7 +8,6 @@ package io.github.libreluoka.server;
 
 import android.app.Application;
 import android.app.Instrumentation;
-import android.content.AttributionSource;
 import android.content.Context;
 import android.os.Binder;
 import android.os.Bundle;
@@ -173,12 +172,25 @@ public class LibreLuokaStarter {
         return application;
     }
 
-    private static void setDdmAppName(String name, int userId) throws Exception {
-        Class<?> ddmHandleAppName = Class.forName("android.ddm.DdmHandleAppName");
-        Method method = ddmHandleAppName.getDeclaredMethod(
-                "setAppName", String.class, int.class);
-        method.setAccessible(true);
-        method.invoke(null, name, userId);
+    private static void setDdmAppName(String name, int userId) {
+        try {
+            Class<?> ddmHandleAppName = Class.forName("android.ddm.DdmHandleAppName");
+            Method method;
+            Object[] args;
+            try {
+                method = ddmHandleAppName.getDeclaredMethod(
+                        "setAppName", String.class, int.class);
+                args = new Object[]{name, userId};
+            } catch (NoSuchMethodException unavailable) {
+                method = ddmHandleAppName.getDeclaredMethod(
+                        "setAppName", String.class, String.class, int.class);
+                args = new Object[]{name, name, userId};
+            }
+            method.setAccessible(true);
+            method.invoke(null, args);
+        } catch (Exception error) {
+            log("setDdmAppName skipped: " + error.getMessage());
+        }
     }
 
     private static UserHandle userHandleOf(int userId) throws Exception {
@@ -223,57 +235,32 @@ public class LibreLuokaStarter {
         throw new NoSuchFieldException(type.getName() + "." + name);
     }
 
-    private static Bundle callProvider(Object provider, String authority,
-            android.content.AttributionSource attrSource, String method,
-            String arg, Bundle extras) throws Exception {
-        try {
-            java.lang.reflect.Method callMethod = provider.getClass().getMethod("call",
-                    android.content.AttributionSource.class, String.class,
-                    String.class, String.class, Bundle.class);
-            return (Bundle) callMethod.invoke(provider, attrSource, authority,
-                    method, arg, extras);
-        } catch (NoSuchMethodException e) {
-            java.lang.reflect.Method callMethod = provider.getClass().getMethod("call",
-                    String.class, String.class, String.class, Bundle.class);
-            return (Bundle) callMethod.invoke(provider, authority, method, arg, extras);
-        }
-    }
-
     private static IBinder getServerBinder(String authority, int userId) throws Exception {
         log("getServerBinder: authority=" + authority + " userId=" + userId);
         Object iam = null;
         IBinder token = new Binder();
+        boolean acquired = false;
         try {
             Class<?> sm = Class.forName("android.os.ServiceManager");
             IBinder activityBinder = (IBinder) sm.getMethod("getService", String.class)
                     .invoke(null, "activity");
             log("getServerBinder: got activity service");
-            Class<?> iamClass = Class.forName("android.app.IActivityManager$Stub");
-            iam = iamClass.getMethod("asInterface", IBinder.class)
-                    .invoke(null, activityBinder);
-            Method gcp = iam.getClass().getMethod("getContentProviderExternal",
-                    String.class, int.class, IBinder.class, String.class);
+            iam = AndroidCompat.asActivityManager(activityBinder);
             log("getServerBinder: calling getContentProviderExternal with authority="
                     + authority);
 
-            Object holder = gcp.invoke(iam, authority, userId, token, "com.android.shell");
-            if (holder == null) {
-                log("getServerBinder: holder is null");
-                return null;
-            }
-            log("getServerBinder: holder obtained");
-            Object provider = holder.getClass().getField("provider").get(holder);
+            Object provider = AndroidCompat.getContentProviderExternal(
+                    iam, authority, userId, token, "com.android.shell");
             if (provider == null) {
-                log("getServerBinder: provider field is null");
+                log("getServerBinder: provider is null");
                 return null;
             }
+            acquired = true;
             log("getServerBinder: provider obtained");
 
-            AttributionSource attrSource = new AttributionSource.Builder(Process.myUid())
-                    .setPackageName("com.android.shell").build();
             log("getServerBinder: calling getBinder");
-            Bundle result = callProvider(provider, authority, attrSource,
-                    "getBinder", null, new Bundle());
+            Bundle result = AndroidCompat.callContentProvider(provider, authority,
+                    Process.myUid(), "com.android.shell", "getBinder", null, new Bundle());
             if (result == null) {
                 log("getServerBinder: getBinder result is null");
                 return null;
@@ -281,8 +268,8 @@ public class LibreLuokaStarter {
             log("getServerBinder: getBinder result obtained");
             result.setClassLoader(LibreLuokaStarter.class.getClassLoader());
 
-            moe.shizuku.api.BinderContainer container = result.getParcelable(
-                    "moe.shizuku.privileged.api.intent.extra.BINDER",
+            moe.shizuku.api.BinderContainer container = AndroidCompat.getParcelable(
+                    result, "moe.shizuku.privileged.api.intent.extra.BINDER",
                     moe.shizuku.api.BinderContainer.class);
             return container == null ? null : container.getBinder();
         } catch (Exception e) {
@@ -292,19 +279,9 @@ public class LibreLuokaStarter {
             return null;
         } finally {
             // Release the content provider reference to avoid leaks.
-            if (iam != null) {
+            if (acquired && iam != null) {
                 try {
-                    Method remove = iam.getClass().getMethod(
-                            "removeContentProviderExternal",
-                            String.class, IBinder.class);
-                    remove.invoke(iam, authority, token);
-                } catch (NoSuchMethodException e) {
-                    try {
-                        Method remove = iam.getClass().getMethod(
-                                "removeContentProviderExternal",
-                                String.class, int.class);
-                        remove.invoke(iam, authority, Process.myUid());
-                    } catch (Exception ignore) { }
+                    AndroidCompat.removeContentProviderExternal(iam, authority, userId, token);
                 } catch (Exception ignore) { }
             }
         }

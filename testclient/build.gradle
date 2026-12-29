@@ -15,7 +15,7 @@ android {
 
     defaultConfig {
         applicationId = 'io.github.libreluoka.testclient'
-        minSdk = 36
+        minSdk = 24
         targetSdk = 37
         versionCode = providers.gradleProperty('testClientVersionCode').getOrElse('1').toInteger()
         versionName = '0.1.0'

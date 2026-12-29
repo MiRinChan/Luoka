@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -35,14 +37,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.libreluoka.naruru.R
@@ -72,10 +78,12 @@ fun AppsScreen(
         .fillMaxSize()
         .consumeWindowInsets(contentPadding)
     val connected = state.server.connected
-    val visibleApps = if (connected) {
-        state.apps
-    } else {
-        state.apps.filter { it.grant == GrantState.Allowed || it.grant == GrantState.Denied }
+    val visibleApps = remember(connected, state.apps) {
+        if (connected) {
+            state.apps
+        } else {
+            state.apps.filter { it.grant == GrantState.Allowed || it.grant == GrantState.Denied }
+        }
     }
 
     Box(screenModifier, contentAlignment = Alignment.TopCenter) {
@@ -95,7 +103,11 @@ fun AppsScreen(
         ) {
             if (state.scripts.isEmpty() && visibleApps.isEmpty()) {
                 item(key = "empty") {
-                    EmptyState(modifier = Modifier.padding(16.dp))
+                    EmptyState(
+                        connected = connected,
+                        onGoHome = onGoHome,
+                        modifier = Modifier.padding(16.dp),
+                    )
                 }
             }
             itemsIndexed(state.scripts, key = { _, script -> "script:${script.id}" }) { index, script ->
@@ -209,7 +221,7 @@ private fun ItemAction(
     val tint = if (enabled) colors.onSurfaceVariant else colors.onSurface.copy(alpha = 0.38f)
     Row(
         Modifier
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
             .padding(horizontal = 6.dp),
@@ -217,7 +229,13 @@ private fun ItemAction(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(16.dp), tint = tint)
-        Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
+        Text(
+            stringResource(label),
+            style = MaterialTheme.typography.labelMedium,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -248,6 +266,8 @@ private fun AppIcon(app: AuthorizedAppItem, modifier: Modifier) {
 
 @Composable
 private fun EmptyState(
+    connected: Boolean,
+    onGoHome: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier) {
@@ -263,13 +283,22 @@ private fun EmptyState(
                 text = stringResource(R.string.apps_empty_title),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
             )
             Text(
-                text = stringResource(R.string.apps_empty_body),
+                text = stringResource(if (connected) R.string.apps_empty_body else R.string.apps_offline_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
+            if (!connected) {
+                FilledTonalButton(
+                    onClick = onGoHome,
+                    modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.apps_go_home))
+                }
+            }
         }
     }
 }

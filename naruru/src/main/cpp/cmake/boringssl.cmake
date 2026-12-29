@@ -1,13 +1,13 @@
 include(FetchContent)
 
-# AOSP android-14.0.0_r27 BORINGSSL_REVISION.
+# Official BoringSSL snapshot release 0.20261208.0.
 # Share the verified archive across ABIs, build types and host tests.
 # Keep extraction and compiler output private to each CMake build tree.
 get_filename_component(archive_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../../build/downloads/boringssl" ABSOLUTE)
 FetchContent_Declare(luoka_boringssl
     DOWNLOAD_DIR "${archive_dir}"
-    URL https://codeload.github.com/google/boringssl/tar.gz/32b51305debe43e38e7bf2c2b13c4ebf3b474e80
-    URL_HASH SHA256=8b87216d886ce6fdd3a907901cb15ef4149653cfb211c5dc62717400470f8cf0
+    URL https://codeload.github.com/google/boringssl/tar.gz/c6bdf51baf028eeb2d5ee395de929215f18cd83e
+    URL_HASH SHA256=0a2294fc70661569b20537b925254ba5483695cedcfbdc707c347cb2f6ca6f66
     TIMEOUT 300
     TLS_VERIFY TRUE
 )

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: $0 DEVICE_HOST:PORT [--pair PAIR_HOST:PORT] [--start-script PATH]"
+    echo "usage: $0 DEVICE_HOST:PORT [--pair PAIR_HOST:PORT] [--starter PATH]"
 }
 
 if [[ $# -lt 1 ]]; then
@@ -13,7 +13,7 @@ fi
 endpoint="$1"
 shift
 pair_endpoint=""
-start_script="/storage/emulated/0/Android/data/moe.shizuku.privileged.api/files/start.sh"
+starter_path=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -25,17 +25,17 @@ while [[ $# -gt 0 ]]; do
         pair_endpoint="$2"
         shift 2
         ;;
-    --start-script)
+    --starter|--start-script)
         [[ $# -ge 2 ]] || {
-            echo "missing start script path" >&2
+            echo "missing starter binary path" >&2
             exit 2
         }
-        start_script="$2"
+        starter_path="$2"
         shift 2
         ;;
     *)
         echo "unknown option: $1" >&2
-        usage >&2
+        usage
         exit 2
         ;;
     esac
@@ -64,5 +64,10 @@ sdk="$(adb -s "$endpoint" shell getprop ro.build.version.sdk | tr -d '\r')"
 }
 
 echo "Connected wireless adb device=$endpoint api=$sdk"
-adb -s "$endpoint" shell "sh '$start_script' --background --all"
+if [[ -n "$starter_path" ]]; then
+    escaped_starter="${starter_path//\'/\'\\\'\'}"
+    adb -s "$endpoint" shell "'$escaped_starter' --background --all"
+else
+    adb -s "$endpoint" shell 'p=$(pm path moe.shizuku.privileged.api | sed -n "1s/^package://p"); d=$(dirname "$p"); for b in "$d"/lib/*/libluoka_starter.so; do [ -x "$b" ] && exec "$b" --background --all; done; exit 2'
+fi
 echo "Canonical LibreLuoka start requested on $endpoint"

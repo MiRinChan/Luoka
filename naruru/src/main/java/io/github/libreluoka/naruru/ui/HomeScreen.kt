@@ -8,9 +8,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.rememberScrollableState
-import androidx.compose.foundation.gestures.scrollable
 import io.github.libreluoka.naruru.ui.theme.NaruruTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -48,11 +45,16 @@ internal fun ConnectionCheck(waiting: Boolean, onSkip: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                CircularProgressIndicator(Modifier.size(32.dp))
+                val checkingDesc = stringResource(R.string.check_service)
+                CircularProgressIndicator(
+                    Modifier.size(32.dp).semantics { contentDescription = checkingDesc },
+                )
                 if (waiting) {
                     Spacer(Modifier.height(16.dp))
-                    Text(stringResource(R.string.check_service))
-                    TextButton(onClick = onSkip) { Text(stringResource(R.string.show_methods)) }
+                    Text(checkingDesc)
+                    TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.show_methods))
+                    }
                 }
             }
         }
@@ -80,9 +82,13 @@ fun HomeScreen(
     ) { connected ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             if (connected) {
-                Column(Modifier.widthIn(max = 840.dp).fillMaxSize()
-                    .scrollable(rememberScrollableState { 0f }, Orientation.Vertical)) {
+                Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
                     RunningBanner(state, onStop)
+                    BackgroundReminderBanner(
+                        state = state,
+                        actions = actions,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
                     ServiceLogView(
                         state, actions::copyText, modifier = Modifier.weight(1f), active = active,
                         onOpenFullLogs = { actions.setLogSheetVisible(true) },
@@ -90,7 +96,7 @@ fun HomeScreen(
                     )
                 }
             } else {
-                StartMenu(state, onSelect, onOpenLogs = { actions.setLogSheetVisible(true) })
+                StartMenu(state, actions, onSelect, onOpenLogs = { actions.setLogSheetVisible(true) })
             }
         }
     }
@@ -106,16 +112,27 @@ private fun RunningBanner(state: NaruruUiState, onStop: () -> Unit) {
         color = colors.surfaceContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
-            Text(
-                stringResource(R.string.home_running_banner),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                stringResource(if (state.stopping) R.string.home_stopping else R.string.home_tap_stop),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
+        Row(
+            Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.home_running_banner),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    stringResource(if (state.stopping) R.string.home_stopping else R.string.home_tap_stop),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.PowerSettingsNew,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
             )
         }
     }
@@ -124,6 +141,7 @@ private fun RunningBanner(state: NaruruUiState, onStop: () -> Unit) {
 @Composable
 private fun StartMenu(
     state: NaruruUiState,
+    actions: NaruruActions,
     onSelect: (StartMethod) -> Unit,
     onOpenLogs: () -> Unit,
 ) {
@@ -137,6 +155,11 @@ private fun StartMenu(
         Text(stringResource(R.string.home_start_via),
             Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).semantics { heading() },
             style = MaterialTheme.typography.displaySmall)
+        BackgroundReminderBanner(
+            state = state,
+            actions = actions,
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+        )
         order.forEachIndexed { index, method ->
             if (index > 0) {
                 HorizontalDivider(Modifier.padding(start = 64.dp), color = colors.outlineVariant)
@@ -165,7 +188,8 @@ private fun StartMenu(
                 contentColor = colors.onErrorContainer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 24.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 24.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             ) {
                 Column(
                     modifier = Modifier.padding(start = 18.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
@@ -182,6 +206,7 @@ private fun StartMenu(
                                 else R.string.hero_connection_problem,
                             ),
                             style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.semantics { heading() },
                         )
                     }
                     Text(
@@ -227,58 +252,67 @@ internal fun AppsHeader(
     val colors = MaterialTheme.colorScheme
     val destination = stringResource(if (showingApps) R.string.apps_go_home else R.string.apps_title)
     Surface(
-        onClick = onClick,
         color = colors.surfaceContainer,
-        modifier = modifier.fillMaxWidth().semantics { onClick(label = destination, action = null) },
+        modifier = modifier.fillMaxWidth(),
     ) {
         BoxWithConstraints(contentAlignment = Alignment.Center) {
             val compact = maxWidth < 300.dp * LocalDensity.current.fontScale
             Row(
                 modifier = Modifier.widthIn(max = HomeMaxWidth).fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(end = 8.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val context = LocalContext.current
-                val iconSizePx = with(LocalDensity.current) { 36.dp.roundToPx() }.coerceAtLeast(1)
-                val appIcon = remember(context, iconSizePx) {
-                    context.getDrawable(R.mipmap.ic_launcher)?.let { drawable ->
-                        val bitmap = Bitmap.createBitmap(iconSizePx, iconSizePx, Bitmap.Config.ARGB_8888)
-                        val previousBounds = drawable.copyBounds()
-                        drawable.setBounds(0, 0, iconSizePx, iconSizePx)
-                        drawable.draw(Canvas(bitmap))
-                        drawable.setBounds(previousBounds)
-                        bitmap.asImageBitmap()
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(role = Role.Button, onClick = onClick)
+                        .semantics { onClick(label = destination, action = null) }
+                        .heightIn(min = 48.dp)
+                        .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val context = LocalContext.current
+                    val iconSizePx = with(LocalDensity.current) { 36.dp.roundToPx() }.coerceAtLeast(1)
+                    val appIcon = remember(context, iconSizePx) {
+                        context.getDrawable(R.mipmap.ic_launcher)?.let { drawable ->
+                            val bitmap = Bitmap.createBitmap(iconSizePx, iconSizePx, Bitmap.Config.ARGB_8888)
+                            val previousBounds = drawable.copyBounds()
+                            drawable.setBounds(0, 0, iconSizePx, iconSizePx)
+                            drawable.draw(Canvas(bitmap))
+                            drawable.setBounds(previousBounds)
+                            bitmap.asImageBitmap()
+                        }
                     }
-                }
-                if (appIcon != null) {
-                    Image(
-                        bitmap = appIcon,
-                        contentDescription = null,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.brand_name), style = MaterialTheme.typography.titleMedium)
-                    val visibleCount = if (state.server.connected) {
-                        state.totalItemCount
-                    } else {
-                        state.scripts.size + state.apps.count { it.grant == GrantState.Allowed || it.grant == GrantState.Denied }
+                    if (appIcon != null) {
+                        Image(
+                            bitmap = appIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(36.dp),
+                        )
                     }
-                    val showCount = state.server.connected || visibleCount > 0
-                    Text(
-                        text = if (showCount && compact) {
-                            stringResource(R.string.home_count_short, visibleCount)
-                        } else if (showCount) {
-                            stringResource(R.string.home_items, visibleCount)
-                        } else if (compact) {
-                            stringResource(R.string.apps_short)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.brand_name), style = MaterialTheme.typography.titleMedium)
+                        val visibleCount = if (state.server.connected) {
+                            state.totalItemCount
                         } else {
-                            stringResource(R.string.apps_title)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                    )
+                            state.scripts.size + state.apps.count { it.grant == GrantState.Allowed || it.grant == GrantState.Denied }
+                        }
+                        val showCount = state.server.connected || visibleCount > 0
+                        Text(
+                            text = if (showCount && compact) {
+                                stringResource(R.string.home_count_short, visibleCount)
+                            } else if (showCount) {
+                                stringResource(R.string.home_items, visibleCount)
+                            } else if (compact) {
+                                stringResource(R.string.apps_short)
+                            } else {
+                                stringResource(R.string.apps_title)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(

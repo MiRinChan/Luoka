@@ -3,6 +3,7 @@ package io.github.libreluoka.naruru.ui.theme
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -202,7 +203,7 @@ fun NaruruTheme(
     val configuration = LocalConfiguration.current
     val palette: ColorScheme = remember(context, configuration, dark, dynamicColor, inspection) {
         when {
-            dynamicColor && !inspection ->
+            dynamicColor && !inspection && Build.VERSION.SDK_INT >= 31 ->
                 if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             dark -> DarkColors
             else -> LightColors

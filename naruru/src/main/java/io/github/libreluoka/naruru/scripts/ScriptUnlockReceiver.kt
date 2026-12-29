@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.ContextCompat
+import io.github.libreluoka.naruru.ApiCompat
 import io.github.libreluoka.naruru.NaruruBridge
 import io.github.libreluoka.naruru.OfflineGrantSyncCoordinator
 import io.github.libreluoka.naruru.RishBinderReceiver
@@ -72,11 +74,12 @@ object ScriptBus {
             rish.sync({ repository.get(RISH_SCRIPT_ID)?.enabled == true }) { components, desired ->
                 val state = if (desired) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                     else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                context.packageManager.setComponentEnabledSettings(components.map {
-                    PackageManager.ComponentEnabledSetting(
-                        ComponentName(context, it), state, PackageManager.DONT_KILL_APP,
-                    )
-                })
+                ApiCompat.setComponentEnabledStates(
+                    context.packageManager,
+                    components.map { ComponentName(context, it) },
+                    state,
+                    PackageManager.DONT_KILL_APP,
+                )
             }
         } catch (error: Exception) {
             Log.w("ScriptBus", "Cannot synchronize rish components", error)
@@ -111,14 +114,18 @@ object ScriptBus {
         boot = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1)
         repository = ScriptRepository(root, File(app.cacheDir, "script-share"))
         seeder = BuiltinScriptsSeeder(repository, root)
-        logs = ScriptLogStore(root)
+        logs = ScriptLogStore(root, debounceMs = 1000L)
         host = AndroidScriptHostServices(app)
         runtime = ScriptRuntimeManager(repository, logs, ScriptKvStore(root), PocketPyBridge,
             NaruruBridge::invokeScriptRpc, { id, name, message -> ScriptNotifications.post(app, id, name, message) },
             File(root, "session.json"), host, ::awaitBuiltinSeeding)
         try {
-            app.registerReceiver(ScriptUnlockReceiver(runtime), IntentFilter(Intent.ACTION_USER_PRESENT),
-                Context.RECEIVER_EXPORTED)
+            ContextCompat.registerReceiver(
+                app,
+                ScriptUnlockReceiver(runtime),
+                IntentFilter(Intent.ACTION_USER_PRESENT),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
             grants = OfflineGrantSyncCoordinator(app)
             val executor = Executors.newSingleThreadExecutor()
             executor.execute {
@@ -141,6 +148,8 @@ object ScriptBus {
         }
     }
 
+    private val SERVER_PID_REGEX = Regex("""server pid=(\d+)""")
+
     @JvmStatic fun status(connected: Boolean, uid: Int, diagnostics: String) {
         if (!initialized) return
         if (rish.dirty && seeded.count == 0L) syncRishBridgeState(appContext)
@@ -149,7 +158,7 @@ object ScriptBus {
             runtime.onServerDisconnected()
             return
         }
-        val pid = Regex("""server pid=(\d+)""").find(diagnostics)?.groupValues?.get(1) ?: return
+        val pid = SERVER_PID_REGEX.find(diagnostics)?.groupValues?.get(1) ?: return
         runtime.onServerConnected("$boot/$uid/$pid", boot)
     }
 }

@@ -28,18 +28,18 @@ public final class GrantPersistenceTest {
         Files.writeString(path, "allow 0 10001 app.one sha256:one\n"
                 + "deny 0 10002 app.two sha256:two\n"
                 + "hidden 0 10003 app.three sha256:three\n");
-        GrantPersistence store = new GrantPersistence(path);
+        GrantPersistence store = new GrantPersistence(path.toFile());
         assertEquals(3, store.load(GrantRecord.MODE_SHELL).records.size());
         store.replaceForUidMode(0, 10002, GrantRecord.MODE_SHELL, List.of(
                 new GrantRecord(0, 10002, "app.two", "sha256:two",
                         GrantRecord.MODE_SHELL, GrantRecord.FLAG_ALLOWED)));
-        assertEquals(3, new GrantPersistence(path).load(GrantRecord.MODE_SHELL).records.size());
+        assertEquals(3, new GrantPersistence(path.toFile()).load(GrantRecord.MODE_SHELL).records.size());
     }
 
     private static void testOneTimeDiscarded() throws Exception {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
         Files.writeString(path, "onetime 0 10001 app.one sha256:one\n");
-        GrantPersistence.LoadResult result = new GrantPersistence(path)
+        GrantPersistence.LoadResult result = new GrantPersistence(path.toFile())
                 .load(GrantRecord.MODE_SHELL);
         assertEquals(0, result.records.size());
         assertEquals(1, result.discardedOneTimeRecords);
@@ -47,7 +47,7 @@ public final class GrantPersistenceTest {
 
     private static void testExactReplacementPreservesOtherSharedUidRecords() throws Exception {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
-        GrantPersistence store = new GrantPersistence(path);
+        GrantPersistence store = new GrantPersistence(path.toFile());
         GrantRecord first = new GrantRecord(0, 10001, "app.one", "sha256:one",
                 GrantRecord.MODE_SHELL, GrantRecord.FLAG_ALLOWED);
         GrantRecord sibling = new GrantRecord(0, 10001, "app.sibling", "sha256:sibling",
@@ -67,7 +67,7 @@ public final class GrantPersistenceTest {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
         Files.writeString(path, "allow 0 10001 app.one sha256:one\nmalformed\n"
                 + "v2 allow 0 10002 shell app.two sha256:two\n");
-        GrantPersistence.LoadResult result = new GrantPersistence(path)
+        GrantPersistence.LoadResult result = new GrantPersistence(path.toFile())
                 .load(GrantRecord.MODE_SHELL);
         assertEquals(2, result.records.size());
         assertEquals(1, result.discardedMalformedRecords);
@@ -75,8 +75,8 @@ public final class GrantPersistenceTest {
 
     private static void testDirectorySyncFailurePreservesRuntimeSnapshot() throws Exception {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
-        GrantPersistence store = new GrantPersistence(path,
-                (temporary, target) -> Files.move(temporary, target,
+        GrantPersistence store = new GrantPersistence(path.toFile(),
+                (temporary, target) -> Files.move(temporary.toPath(), target.toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING),
                 directory -> { throw new IOException("injected directory sync failure"); });
         try {
@@ -93,7 +93,7 @@ public final class GrantPersistenceTest {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
         Files.writeString(path, "allow 0 10001 app.one sha256:one\n");
         byte[] original = Files.readAllBytes(path);
-        GrantPersistence store = new GrantPersistence(path, (temporary, target) -> {
+        GrantPersistence store = new GrantPersistence(path.toFile(), (temporary, target) -> {
             throw new IOException("injected");
         });
         store.load(GrantRecord.MODE_SHELL);
@@ -111,8 +111,8 @@ public final class GrantPersistenceTest {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
         Files.writeString(path, "v2 allow 0 10001 shell app.one sha256:one\n");
         byte[] original = Files.readAllBytes(path);
-        GrantPersistence store = new GrantPersistence(path,
-                (temporary, target) -> Files.move(temporary, target,
+        GrantPersistence store = new GrantPersistence(path.toFile(),
+                (temporary, target) -> Files.move(temporary.toPath(), target.toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING),
                 directory -> { throw new IOException("injected directory sync failure"); });
         store.load(GrantRecord.MODE_SHELL);
@@ -131,12 +131,12 @@ public final class GrantPersistenceTest {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
         Files.writeString(path, "v2 allow 0 10001 shell app.one sha256:one\n"
                 + "v2 deny 0 10001 root app.one sha256:one\n");
-        GrantPersistence store = new GrantPersistence(path);
+        GrantPersistence store = new GrantPersistence(path.toFile());
         store.load(GrantRecord.MODE_SHELL);
         store.replaceForUidMode(0, 10001, GrantRecord.MODE_SHELL, List.of(
                 new GrantRecord(0, 10001, "app.one", "sha256:one",
                         GrantRecord.MODE_SHELL, GrantRecord.FLAG_HIDDEN)));
-        List<GrantRecord> records = new GrantPersistence(path)
+        List<GrantRecord> records = new GrantPersistence(path.toFile())
                 .load(GrantRecord.MODE_SHELL).records;
         assertEquals(2, records.size());
         assertTrue(records.stream().anyMatch(record -> record.serverMode == GrantRecord.MODE_ROOT
@@ -147,10 +147,10 @@ public final class GrantPersistenceTest {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
         Files.writeString(path, "v2 allow 0 10001 shell app.one sha256:one\n"
                 + "v2 allow 0 10001 shell app.sibling sha256:sibling\n");
-        GrantPersistence store = new GrantPersistence(path);
+        GrantPersistence store = new GrantPersistence(path.toFile());
         store.load(GrantRecord.MODE_SHELL);
         store.removePackage(0, 10001, "app.one");
-        List<GrantRecord> records = new GrantPersistence(path)
+        List<GrantRecord> records = new GrantPersistence(path.toFile())
                 .load(GrantRecord.MODE_SHELL).records;
         assertEquals(1, records.size());
         assertTrue(records.get(0).packageName.equals("app.sibling"));
@@ -161,7 +161,7 @@ public final class GrantPersistenceTest {
         Files.writeString(path, "v2 allow 10 1010001 module _ _\n"
                 + "v2 deny 10 1010002 module app.two _\n"
                 + "v2 allow 10 1010003 module app.three sha256:three\n");
-        GrantPersistence.LoadResult result = new GrantPersistence(path)
+        GrantPersistence.LoadResult result = new GrantPersistence(path.toFile())
                 .load(GrantRecord.MODE_SHELL);
         assertEquals(1, result.records.size());
         assertEquals(2, result.discardedInsecureIdentityRecords);
@@ -169,7 +169,7 @@ public final class GrantPersistenceTest {
 
     private static void testReplacementRejectsIncompleteIdentity() throws Exception {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
-        GrantPersistence store = new GrantPersistence(path);
+        GrantPersistence store = new GrantPersistence(path.toFile());
         try {
             store.replaceForUidMode(10, 1010001, GrantRecord.MODE_MODULE, List.of(
                     new GrantRecord(10, 1010001, "", "", GrantRecord.MODE_MODULE,
@@ -181,7 +181,7 @@ public final class GrantPersistenceTest {
 
     private static void testMalformedLoadDoesNotPublishPartialSnapshot() throws Exception {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
-        GrantPersistence store = new GrantPersistence(path);
+        GrantPersistence store = new GrantPersistence(path.toFile());
         Files.writeString(path, "allow 0 10001 app.one sha256:one\n");
         store.load(GrantRecord.MODE_SHELL);
         Files.writeString(path, "allow 0 10001 app.one sha256:one\nbroken\n");
@@ -195,12 +195,12 @@ public final class GrantPersistenceTest {
         Path path = Files.createTempDirectory("grants").resolve("grants.txt");
         Files.writeString(path, "v2 allow 0 10001 shell app.current sha256:current\n"
                 + "v2 deny 0 10002 shell app.reused sha256:old\n");
-        GrantPersistence store = new GrantPersistence(path);
+        GrantPersistence store = new GrantPersistence(path.toFile());
         store.load(GrantRecord.MODE_SHELL);
         List<GrantRecord> records = store.pruneInvalid(
                 record -> record.packageName.equals("app.current"));
         assertEquals(1, records.size());
-        GrantPersistence.LoadResult reloaded = new GrantPersistence(path)
+        GrantPersistence.LoadResult reloaded = new GrantPersistence(path.toFile())
                 .load(GrantRecord.MODE_SHELL);
         assertEquals(1, reloaded.records.size());
         assertTrue(reloaded.records.get(0).packageName.equals("app.current"));

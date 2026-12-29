@@ -91,6 +91,9 @@ internal fun ScriptUiBar(
 @Composable
 internal fun ScriptUiScreen(ui: ScriptUiSessionState, state: NaruruUiState, actions: NaruruActions, padding: PaddingValues) {
     val nowMs = rememberClockMillis(active = !ui.hasCustomUi)
+    val recentLogs = remember(state.scriptLogEntries, ui.scriptId) {
+        state.scriptLogEntries.asReversed().filter { it.scriptId == ui.scriptId }.take(20)
+    }
     Box(Modifier.fillMaxSize().consumeWindowInsets(padding).imePadding(), Alignment.TopCenter) {
         if (ui.loading) {
             CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -113,7 +116,19 @@ internal fun ScriptUiScreen(ui: ScriptUiSessionState, state: NaruruUiState, acti
                         Text(stringResource(R.string.permission_action_retry))
                     }
                 }
-                ui.hasCustomUi -> items(ui.nodes) { Widget(it, ui, actions) }
+                ui.hasCustomUi -> itemsIndexed(
+                    ui.nodes,
+                    key = { index, node ->
+                        when (node) {
+                            is Node.Button -> "btn:${node.id}:$index"
+                            is Node.Switch -> "sw:${node.id}:$index"
+                            is Node.Input -> "in:${node.id}:$index"
+                            is Node.ListItem -> "li:${node.id}:$index"
+                            is Node.CopyButton -> "cp:${node.id}:$index"
+                            else -> "${node::class.simpleName}:$index"
+                        }
+                    },
+                ) { _, node -> Widget(node, ui, actions) }
                 else -> {
                     val enabled = state.scripts.any { it.id == ui.scriptId && it.enabled }
                     item {
@@ -127,9 +142,11 @@ internal fun ScriptUiScreen(ui: ScriptUiSessionState, state: NaruruUiState, acti
                         }
                     }
                     item { SectionTitle(stringResource(R.string.script_recent)) }
-                    val logs = state.scriptLogEntries.asReversed().filter { it.scriptId == ui.scriptId }.take(20)
-                    if (logs.isEmpty()) item { Text(stringResource(R.string.script_empty)) }
-                    itemsIndexed(logs) { _, entry ->
+                    if (recentLogs.isEmpty()) item { Text(stringResource(R.string.script_empty)) }
+                    itemsIndexed(
+                        recentLogs,
+                        key = { index, entry -> "${entry.timestampMs ?: 0}:$index:${entry.level}:${entry.message.hashCode()}" },
+                    ) { _, entry ->
                         LogLine(entry = entry, showRelativeTime = true, nowMs = nowMs, showLevel = true)
                     }
                 }
@@ -309,7 +326,8 @@ private fun Widget(node: Node, ui: ScriptUiSessionState, actions: NaruruActions)
             }
         }
         is Node.Row -> BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = ((maxWidth.value + 10) / 130).toInt().coerceAtLeast(1)
+            val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val columns = ((maxWidth.value + 10) / (130f * fontScale)).toInt().coerceAtLeast(1)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 node.children.chunked(columns).forEach { group ->
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
@@ -319,7 +337,7 @@ private fun Widget(node: Node, ui: ScriptUiSessionState, actions: NaruruActions)
             }
         }
         is Node.ListItem -> Row(
-            if (node.clickable) touch.clickable(enabled = ui.running) { emit("click", node.id) } else touch,
+            if (node.clickable) touch.clickable(enabled = ui.running, role = Role.Button) { emit("click", node.id) } else touch,
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
         ) {
             Labels(node.title, node.subtitle, Modifier.weight(1f))
@@ -327,7 +345,7 @@ private fun Widget(node: Node, ui: ScriptUiSessionState, actions: NaruruActions)
                 textAlign = androidx.compose.ui.text.style.TextAlign.End)
             if (node.clickable) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
         }
-        is Node.Link -> Row(touch.clickable { actions.openUrl(node.url) }, verticalAlignment = Alignment.CenterVertically) {
+        is Node.Link -> Row(touch.clickable(role = Role.Button) { actions.openUrl(node.url) }, verticalAlignment = Alignment.CenterVertically) {
             Text(node.label, Modifier.weight(1f), color = colors.primary)
             Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = colors.primary)
         }

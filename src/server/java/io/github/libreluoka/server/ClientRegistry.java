@@ -22,6 +22,8 @@ final class ClientRegistry<C> {
     }
 
     static final class RetiringException extends Exception {
+        private static final long serialVersionUID = 1L;
+
         RetiringException(String message) {
             super(message);
         }

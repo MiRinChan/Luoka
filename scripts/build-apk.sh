@@ -55,9 +55,17 @@ for abi in "${configured_abis[@]}"; do
         echo "APK missing required entry: lib/${abi}/libluoka_py.so" >&2
         exit 1
     fi
+    if ! grep -Fqx "lib/${abi}/libluoka_starter.so" "$apk_entries"; then
+        echo "APK missing required entry: lib/${abi}/libluoka_starter.so" >&2
+        exit 1
+    fi
 done
+if grep -Fqx "assets/start.sh" "$apk_entries"; then
+    echo "APK must not bundle deprecated assets/start.sh" >&2
+    exit 1
+fi
 for required in "assets/builtin_scripts/index.json" "assets/builtin_scripts/rish.zip" \
-     "assets/start.sh" "assets/libreluoka_hybrid.dex"; do
+     "assets/libreluoka_hybrid.dex"; do
     if ! grep -Fqx "$required" "$apk_entries"; then
         echo "APK missing required entry: $required" >&2
         exit 1

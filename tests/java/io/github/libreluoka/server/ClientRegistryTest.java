@@ -176,9 +176,12 @@ public final class ClientRegistryTest {
                     deathThreadRef.set(deathThread);
                     deathThread.start();
                     deathStarted.await(5, TimeUnit.SECONDS);
-                    // Yield briefly so the death thread reaches synchronized(record) before
-                    // register() publishes the record.
-                    Thread.sleep(50);
+                    // Wait until the death thread is queued behind synchronized(record) or finished.
+                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+                    while (deathThread.getState() == Thread.State.RUNNABLE
+                            && System.nanoTime() < deadline) {
+                        Thread.onSpinWait();
+                    }
                 }
                 return onDeath;
             }

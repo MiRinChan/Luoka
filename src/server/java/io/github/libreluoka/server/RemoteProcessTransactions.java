@@ -107,8 +107,8 @@ final class RemoteProcessTransactions {
             return true;
         }
 
-        LibreLuokaHybridServer.log("newProcess: cmd=" + java.util.Arrays.toString(cmd)
-                + " dir=" + dir + " uid=" + callingUid);
+        LibreLuokaHybridServer.log("newProcess: cmd0=" + (cmd.length > 0 ? cmd[0] : "")
+                + " argc=" + cmd.length + " dir=" + dir + " uid=" + callingUid);
 
         RemoteProcessBinder proc = null;
         boolean registered = false;

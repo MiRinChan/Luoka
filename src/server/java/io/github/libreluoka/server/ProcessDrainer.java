@@ -36,6 +36,8 @@ final class ProcessDrainer {
         }
     }
 
+    private static final int MAX_CAPTURE_CHARS = 256 * 1024;
+
     private ProcessDrainer() {}
 
     static Result drainAndWait(Process process, String stderrThreadName)
@@ -46,6 +48,7 @@ final class ProcessDrainer {
     static Result drainAndWait(Process process, String stderrThreadName,
             long timeout, TimeUnit unit) throws IOException, InterruptedException {
         long boundedTimeoutNanos = Math.max(1L, unit.toNanos(timeout));
+        closeQuietly(process.getOutputStream());
         Object stdoutLock = new Object();
         Object stderrLock = new Object();
         StringBuilder stdout = new StringBuilder();
@@ -63,17 +66,17 @@ final class ProcessDrainer {
         boolean interrupted = false;
         int exitCode = -1;
         try {
-            if (process.waitFor(boundedTimeoutNanos, TimeUnit.NANOSECONDS)) {
+            if (ProcessCompat.waitFor(process, boundedTimeoutNanos, TimeUnit.NANOSECONDS)) {
                 exitCode = process.exitValue();
             } else {
                 timedOut = true;
-                process.destroyForcibly();
-                process.waitFor(1000, TimeUnit.MILLISECONDS);
+                ProcessCompat.destroyForcibly(process);
+                ProcessCompat.waitFor(process, 1000, TimeUnit.MILLISECONDS);
                 exitCode = -1;
             }
         } catch (InterruptedException error) {
             interrupted = true;
-            process.destroyForcibly();
+            ProcessCompat.destroyForcibly(process);
             throw error;
         } finally {
             if (timedOut || interrupted) {
@@ -111,7 +114,14 @@ final class ProcessDrainer {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     synchronized (lock) {
-                        target.append(line).append('\n');
+                        if (target.length() < MAX_CAPTURE_CHARS) {
+                            int remaining = MAX_CAPTURE_CHARS - target.length();
+                            if (line.length() + 1 <= remaining) {
+                                target.append(line).append('\n');
+                            } else {
+                                target.append(line, 0, remaining);
+                            }
+                        }
                     }
                 }
             } catch (IOException error) {

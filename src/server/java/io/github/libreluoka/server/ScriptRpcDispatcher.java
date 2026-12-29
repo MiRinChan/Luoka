@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +39,7 @@ final class ScriptRpcDispatcher {
             String id = UUID.randomUUID().toString();
             objects.put(id, value);
             if (objects.size() > 256) objects.remove(objects.keySet().iterator().next());
-            return Map.of("handle", id);
+            return Collections.singletonMap("handle", id);
         }
 
         synchronized Object get(Object id) {
@@ -73,7 +76,7 @@ final class ScriptRpcDispatcher {
     }
 
     static String hierarchy(String out, String err) throws IOException {
-        if (!err.isBlank()) throw new IOException("UI dump failed: " + err);
+        if (!err.trim().isEmpty()) throw new IOException("UI dump failed: " + err);
         int root = out.indexOf("<hierarchy");
         int end = out.indexOf("</hierarchy>", root);
         int open = out.indexOf('>', root);
@@ -84,12 +87,24 @@ final class ScriptRpcDispatcher {
         String xml = out.substring(declaration < 0 ? root : declaration, end + "</hierarchy>".length());
         if (xml.contains("<!DOCTYPE")) throw new IOException("Unexpected UI document type");
         try {
-            SAXParserFactory.newInstance().newSAXParser().parse(
+            SAXParserFactory factory = SAXParserFactory.newInstance();
+            trySetFeature(factory, "http://apache.org/xml/features/disallow-doctype-decl", true);
+            trySetFeature(factory, "http://xml.org/sax/features/external-general-entities", false);
+            trySetFeature(factory, "http://xml.org/sax/features/external-parameter-entities", false);
+            factory.newSAXParser().parse(
                     new InputSource(new StringReader(xml)), new DefaultHandler());
         } catch (SAXException | ParserConfigurationException e) {
             throw new IOException("Invalid UI hierarchy", e);
         }
         return xml;
+    }
+
+    private static void trySetFeature(SAXParserFactory factory, String name, boolean value) {
+        try {
+            factory.setFeature(name, value);
+        } catch (ParserConfigurationException | SAXException ignored) {
+            // Parser implementation may not support this optional hardening feature.
+        }
     }
 
     static Object carrierValue(String key, Object value) {
@@ -102,7 +117,7 @@ final class ScriptRpcDispatcher {
             type = (String) tag;
             value = typed.get("value");
         } else {
-            for (String suffix : List.of("long", "double", "int", "string_array", "int_array"))
+            for (String suffix : Arrays.asList("long", "double", "int", "string_array", "int_array"))
                 if (key.endsWith("_" + suffix)) type = suffix;
         }
         if (type.isEmpty()) {
@@ -167,10 +182,10 @@ final class ScriptRpcDispatcher {
         boolean tied = false;
         candidates:
         for (Method method : type.getMethods()) {
-            if (method.isBridge() || !method.getName().equals(name) || method.getParameterCount() != args.length
+            Class<?>[] params = method.getParameterTypes();
+            if (method.isBridge() || !method.getName().equals(name) || params.length != args.length
                     || (target == null) != Modifier.isStatic(method.getModifiers())) continue;
             Object[] converted = args.clone();
-            Class<?>[] params = method.getParameterTypes();
             int score = 0;
             for (int i = 0; i < args.length; i++) {
                 int rank = match(params[i], converted, i);
@@ -200,44 +215,49 @@ final class ScriptRpcDispatcher {
         return output.endsWith("\n") ? output.substring(0, output.length() - 1) : output;
     }
 
+    private static final Set<String> VALID_NAMESPACES =
+            Collections.unmodifiableSet(new HashSet<>(Arrays.asList("system", "secure", "global")));
+    private static final Set<String> FORBIDDEN_SETTINGS_VALUES =
+            Collections.unmodifiableSet(new HashSet<>(Arrays.asList("--user", "--lineage", "--cmddesc")));
+
     static List<String> command(String method, Map<String, Object> a) {
         String input = "/system/bin/input";
         String settings = "/system/bin/settings";
         switch (method) {
-            case "shell.run": return List.of("/system/bin/sh", "-c", string(a, "cmd"));
+            case "shell.run": return Arrays.asList("/system/bin/sh", "-c", string(a, "cmd"));
             case "settings.get":
             case "settings.put":
                 String ns = string(a, "namespace");
-                if (!Set.of("system", "secure", "global").contains(ns))
+                if (!VALID_NAMESPACES.contains(ns))
                     throw new IllegalArgumentException("Invalid namespace");
                 String key = string(a, "key");
                 if (key.isEmpty() || key.startsWith("-")) throw new IllegalArgumentException("Invalid key");
-                if (method.equals("settings.get")) return List.of(settings, "get", ns, key);
+                if (method.equals("settings.get")) return Arrays.asList(settings, "get", ns, key);
                 String value = string(a, "value");
-                if (Set.of("--user", "--lineage", "--cmddesc").contains(value))
+                if (FORBIDDEN_SETTINGS_VALUES.contains(value))
                     throw new IllegalArgumentException("Unsupported settings flag token in value");
-                return List.of(settings, "put", ns, key, value);
-            case "input.tap": return List.of(input, "tap", coordinate(a.get("x")), coordinate(a.get("y")));
+                return Arrays.asList(settings, "put", ns, key, value);
+            case "input.tap": return Arrays.asList(input, "tap", coordinate(a.get("x")), coordinate(a.get("y")));
             case "input.swipe":
                 int duration = integer(a.getOrDefault("duration_ms", 300L));
                 if (duration < 0 || duration > 30000) throw new IllegalArgumentException("Invalid duration");
-                return List.of(input, "swipe", coordinate(a.get("x1")), coordinate(a.get("y1")),
+                return Arrays.asList(input, "swipe", coordinate(a.get("x1")), coordinate(a.get("y1")),
                         coordinate(a.get("x2")), coordinate(a.get("y2")), String.valueOf(duration));
             case "input.text":
                 String text = string(a, "value");
                 if (text.contains("%s"))
                     throw new IllegalArgumentException("input.text does not support literal '%s'");
-                return List.of(input, "text", text);
+                return Arrays.asList(input, "text", text);
             case "input.key":
                 Object code = a.get("keycode");
                 String name = code instanceof String ? (String) code : String.valueOf(integer(code));
                 if (!name.matches("[A-Za-z0-9_]+")) throw new IllegalArgumentException("Invalid keycode");
-                return List.of(input, "keyevent", name);
-            case "input.dump_ui": return List.of("/system/bin/uiautomator", "dump", "/dev/stdout");
+                return Arrays.asList(input, "keyevent", name);
+            case "input.dump_ui": return Arrays.asList("/system/bin/uiautomator", "dump", "/dev/stdout");
             case "radio.default_data_sub_id": case "radio.active_sub_ids":
             case "radio.override_carrier_config": case "radio.reset_carrier_config":
             case "binder.service": case "java.class": case "java.invoke":
-            case "java.field": case "java.release": return List.of();
+            case "java.field": case "java.release": return Collections.emptyList();
             default: throw new IllegalArgumentException("Unknown RPC method");
         }
     }
@@ -277,7 +297,10 @@ final class ScriptRpcDispatcher {
                 cause = cause.getCause();
             }
             String message = cause.toString();
-            return ScriptRpcJson.encode(Map.of("ok", false, "error", message.substring(0, Math.min(4096, message.length()))));
+            Map<String, Object> error = new LinkedHashMap<>();
+            error.put("ok", false);
+            error.put("error", message.substring(0, Math.min(4096, message.length())));
+            return ScriptRpcJson.encode(error);
         }
     }
 }

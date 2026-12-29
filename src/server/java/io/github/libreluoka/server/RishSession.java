@@ -194,7 +194,7 @@ final class RishSession implements OwnedChildController.Child {
 
     @Override public void cleanup(boolean terminate) {
         if (!cleaned.compareAndSet(false, true)) return;
-        boolean terminateRunningProcess = terminate && process.isAlive();
+        boolean terminateRunningProcess = terminate && ProcessCompat.isAlive(process);
         if (terminateRunningProcess) {
             terminationRequested.set(true);
             processGroup.terminate();

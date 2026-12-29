@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.libreluoka.naruru.R
@@ -58,7 +60,7 @@ internal fun ScriptDetailScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ScriptIcon(script, 44.dp)
                         Column(Modifier.padding(start = 14.dp)) {
-                            Text(script.name, style = MaterialTheme.typography.titleLarge)
+                            Text(script.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                             Text(
                                 script.id,
                                 fontFamily = FontFamily.Monospace,

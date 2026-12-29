@@ -198,6 +198,7 @@
       "properties": {
         "luokaStudio.runnerPath": {
           "type": "string",
+          "scope": "application",
           "default": "",
           "description": "Optional override path to the native luoka_studio_runner binary."
         },
@@ -213,6 +214,7 @@
         },
         "luokaStudio.allowRealHttp": {
           "type": "boolean",
+          "scope": "application",
           "default": false,
           "description": "Allow http.request calls without a matching mock rule to hit real HTTP(S) endpoints."
         }

@@ -28,6 +28,11 @@ class NaruruUiStateTest {
         assertEquals(ServerMode.Root, ServerStatusState(connected = true, uid = 0).mode)
         assertEquals(ServerMode.Shell, ServerStatusState(connected = true, uid = 2000).mode)
         assertEquals(ServerMode.Other, ServerStatusState(connected = true, uid = 1000).mode)
+        assertEquals(
+            42L,
+            ServerStatusState(diagnostics = "server pid=1 uid=0 mode=root build=42 launch=root").buildCode,
+        )
+        assertEquals(-1L, ServerStatusState(diagnostics = "server pid=1 uid=0").buildCode)
     }
 
     @Test

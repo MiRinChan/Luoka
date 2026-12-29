@@ -113,7 +113,14 @@ public class LibreLuokaHybridServer {
 
     static final Binder sPermissionRequestLifetime = new Binder();
     static volatile IBinder sWrapperBinder = null;
-    static final OwnedChildController sRemoteProcesses = new OwnedChildController();
+    private static final java.util.concurrent.ExecutorService sRemoteCleanupExecutor =
+            java.util.concurrent.Executors.newFixedThreadPool(4, runnable -> {
+                Thread thread = new Thread(runnable, "libreluoka-child-cleanup");
+                thread.setDaemon(true);
+                return thread;
+            });
+    static final OwnedChildController sRemoteProcesses =
+            new OwnedChildController(sRemoteCleanupExecutor);
     static final OwnedChildController.OwnerToken sLocalRishOwner = sRemoteProcesses.newOwner();
 
     // Derived from CLASSPATH / java.class.path at startup so User Service processes
@@ -177,6 +184,9 @@ public class LibreLuokaHybridServer {
 
     private static GrantPersistence sGrantPersistence;
     static DurableGrantController sDurableGrantController;
+    private static final Object sBootstrapLock = new Object();
+    private static volatile boolean sManagerIdentityInitialized = false;
+    private static volatile boolean sGrantsLoaded = false;
 
     private static volatile ServerConfig sActiveConfig;
     private static volatile IBinder sActiveServerBinder;
@@ -498,9 +508,12 @@ public class LibreLuokaHybridServer {
         synchronized (sDiagnosticLog) {
             log = sDiagnosticLog.toString();
         }
+        String build = System.getenv("LUOKA_SERVER_BUILD");
+        String buildSegment = (build != null && !build.isEmpty()) ? " build=" + build : "";
         return "server pid=" + Process.myPid()
                 + " uid=" + Process.myUid()
                 + " mode=" + ServerMode.nameOf(sServerMode)
+                + buildSegment
                 + " launch=" + (Process.myUid() == 0 ? "root" :
                         "wireless".equals(System.getenv("LUOKA_START_METHOD")) ? "wireless" : "computer")
                 + " clients=" + sClientRegistry.size()
@@ -512,6 +525,49 @@ public class LibreLuokaHybridServer {
                 + ",total=" + runtime.totalMemory()
                 + ",max=" + runtime.maxMemory() + "}\n"
                 + log;
+    }
+
+    private static void waitForSystemServices() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            boolean pmReady = ServerPackageManager.isPackageServiceAvailable();
+            boolean amReady = false;
+            try {
+                amReady = getActivityManager() != null;
+            } catch (Exception ignored) {
+            }
+            if (pmReady && amReady) return;
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+        log("system services still starting after wait; continuing with deferred bootstrap");
+    }
+
+    private static void ensureBootstrappedIfNeeded() {
+        if (sManagerIdentityInitialized && sGrantsLoaded) return;
+        synchronized (sBootstrapLock) {
+            if (!ServerPackageManager.isPackageServiceAvailable()) return;
+            if (!sManagerIdentityInitialized) {
+                refreshManagerIdentity();
+                sManagerIdentityInitialized = true;
+            }
+            if (!sGrantsLoaded && sGrantPersistence != null) {
+                try {
+                    java.io.File persistFile = new java.io.File(sGrantsPersistPath);
+                    if (persistFile.exists()) {
+                        if (!loadGrantsFile()) return;
+                        log("loaded persistent grants from " + sGrantsPersistPath);
+                    }
+                    sGrantsLoaded = true;
+                } catch (IOException error) {
+                    log("deferred grant load failed: " + error.getMessage());
+                }
+            }
+        }
     }
 
     private static void refreshManagerIdentity() {
@@ -612,8 +668,12 @@ public class LibreLuokaHybridServer {
                 + " (users=" + userIds + ")");
     }
 
-    private static void loadGrantsFile() throws IOException {
+    private static boolean loadGrantsFile() throws IOException {
         GrantPersistence.LoadResult result = sGrantPersistence.load(sServerMode);
+        if (!ServerPackageManager.isPackageServiceAvailable()) {
+            log("package service unavailable; deferring grant pruning and keeping persisted grants");
+            return false;
+        }
         List<GrantRecord> currentRecords = sGrantPersistence.pruneInvalid(
                 sPackageIdentityResolver::isCurrentGrantIdentity);
         sGrantStore.loadAll(currentRecords);
@@ -623,6 +683,7 @@ public class LibreLuokaHybridServer {
                 + result.discardedInsecureIdentityRecords + " insecure identity and "
                 + result.discardedMalformedRecords + " malformed and "
                 + staleRecords + " stale identity grant(s)");
+        return true;
     }
 
     private static String deriveServerDexPath() {
@@ -670,43 +731,40 @@ public class LibreLuokaHybridServer {
         sTestRejectRemoteCopyFds = config.testRejectRemoteCopyFds;
         sPermissionRequestTimeoutNanos = config.permissionRequestTimeoutNanos;
         sGrantsPersistPath = GrantSource.select(
-                java.nio.file.Path.of(DEFAULT_GRANTS_PATH), config.grantsFile).toString();
+                new java.io.File(DEFAULT_GRANTS_PATH), config.grantsFile).getPath();
         log("delivery config: all=" + config.deliverAllCompatibleClients
                 + " authorities=" + config.explicitAuthorities
                 + " redeliverMs=" + config.redeliverIntervalMs
                 + " permissionTimeoutMs="
                 + TimeUnit.NANOSECONDS.toMillis(config.permissionRequestTimeoutNanos)
                 + " grants=" + sGrantsPersistPath);
-        refreshManagerIdentity();
         if (config.failPersistence) {
             sGrantPersistence = new GrantPersistence(
-                    java.nio.file.Path.of(sGrantsPersistPath), (temporary, target) -> {
+                    new java.io.File(sGrantsPersistPath), (temporary, target) -> {
                         throw new java.io.IOException("injected persistent grant failure");
                     });
             log("persistence failure injection enabled");
         } else {
             sGrantPersistence = new GrantPersistence(
-                    java.nio.file.Path.of(sGrantsPersistPath));
+                    new java.io.File(sGrantsPersistPath));
         }
         sDurableGrantController = new DurableGrantController(sGrantPersistence, sGrantStore);
 
-        java.io.File persistFile = new java.io.File(sGrantsPersistPath);
-        if (persistFile.exists()) {
-            loadGrantsFile();
-            log("loaded persistent grants from " + sGrantsPersistPath);
-        }
-
-        Object activityService = getActivityManager();
-        deliverConfiguredBinders(activityService, serverBinder, config);
-        Thread redeliveryThread = ProviderRedeliveryLoop.start(
-                config.redeliverIntervalMs,
-                LibreLuokaHybridServer::getActivityManager,
-                currentActivityService -> deliverConfiguredBinders(
-                        currentActivityService, serverBinder, config),
-                LibreLuokaHybridServer::log);
+        waitForSystemServices();
+        ensureBootstrappedIfNeeded();
 
         sActiveConfig = config;
         sActiveServerBinder = serverBinder;
+        Thread redeliveryThread = ProviderRedeliveryLoop.start(
+                config.redeliverIntervalMs,
+                true,
+                LibreLuokaHybridServer::getActivityManager,
+                currentActivityService -> {
+                    ensureBootstrappedIfNeeded();
+                    deliverConfiguredBinders(currentActivityService, serverBinder, config);
+                },
+                LibreLuokaHybridServer::log);
+
         log("server running; pid=" + Process.myPid() + " uid=" + Process.myUid());
         try {
             Thread.sleep(Long.MAX_VALUE);

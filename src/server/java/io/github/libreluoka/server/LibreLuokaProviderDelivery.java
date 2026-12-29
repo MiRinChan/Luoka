@@ -3,7 +3,6 @@ package io.github.libreluoka.server;
 // Delivers the server IBinder to client ShizukuProviders across Android users via
 // IActivityManager.getContentProviderExternal and ContentProvider.call("sendBinder").
 
-import android.content.AttributionSource;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -60,9 +59,14 @@ public class LibreLuokaProviderDelivery {
     // Provider delivery helper that accepts authority, userId, callingPackage, and IBinder serverBinder.
     public static boolean deliverToAuthority(Object activityService, IBinder serverBinder, 
             String authority, int userId) {
+        if (activityService == null) {
+            log("sendBinder skipped for " + authority + ": activity service unavailable");
+            return false;
+        }
         for (int attempt = 0; attempt < 2; attempt++) {
             Object provider = null;
             IBinder token = new Binder();
+            boolean acquired = false;
             try {
                 provider = getContentProvider(activityService, authority, userId, token);
                 if (provider == null) {
@@ -73,6 +77,7 @@ public class LibreLuokaProviderDelivery {
                     }
                     return false;
                 }
+                acquired = true;
                 sendBinder(provider, authority, serverBinder);
                 log("sendBinder OK to " + authority + " user=" + userId
                         + (attempt > 0 ? " (retry)" : ""));
@@ -89,11 +94,13 @@ public class LibreLuokaProviderDelivery {
                 }
                 sleepBeforeRetry();
             } finally {
-                try {
-                    removeContentProvider(activityService, authority, token);
-                } catch (Exception e) {
-                    log("remove provider failed for " + authority + " user="
-                            + userId + ": " + e.getMessage());
+                if (acquired) {
+                    try {
+                        removeContentProvider(activityService, authority, userId, token);
+                    } catch (Exception e) {
+                        log("remove provider failed for " + authority + " user="
+                                + userId + ": " + e.getMessage());
+                    }
                 }
             }
         }
@@ -108,19 +115,9 @@ public class LibreLuokaProviderDelivery {
 
     public static Object getContentProvider(Object activityService, String authority,
             int userId, IBinder token) throws Exception {
-        // IActivityManager.getContentProviderExternal(authority, userId, token, callingPkg)
-        Class<?> iamClass = Class.forName("android.app.IActivityManager$Stub");
-        Object iam = iamClass.getMethod("asInterface", IBinder.class)
-                .invoke(null, (IBinder) activityService);
-
-        Method gcp = iam.getClass().getMethod("getContentProviderExternal",
-                String.class, int.class, IBinder.class, String.class);
-        Object holder = gcp.invoke(iam, authority, userId, token, "com.android.shell");
-        if (holder == null) {
-            return null;
-        }
-        // holder.provider
-        return holder.getClass().getField("provider").get(holder);
+        Object iam = AndroidCompat.asActivityManager((IBinder) activityService);
+        return AndroidCompat.getContentProviderExternal(
+                iam, authority, userId, token, "com.android.shell");
     }
     
     // Send binder to provider via sendBinder call.
@@ -132,58 +129,35 @@ public class LibreLuokaProviderDelivery {
         Bundle extras = new Bundle();
         extras.putParcelable(BINDER_EXTRA_KEY, (android.os.Parcelable) container);
 
-        // Build AttributionSource for Shell
-        AttributionSource attrSource = new AttributionSource.Builder(Process.myUid())
-                .setPackageName("com.android.shell")
-                .build();
-
-        // Try both call signatures: newer AttributionSource-based and older String-based.
-        Bundle result = callProvider(provider, authority, attrSource, "sendBinder", null, extras);
+        Bundle result = callProvider(provider, authority, "sendBinder", null, extras);
         if (result == null) {
             log("sendBinder to " + authority + " returned null result");
         }
     }
 
-    // Call a content provider method, trying both new (AttributionSource) and
-    // old (String) signatures. Some providers only implement the old signature.
+    // Call a content provider method across API 24–37 IContentProvider.call signatures.
     public static Bundle callProvider(Object provider, String authority,
-            AttributionSource attrSource, String method, String arg, Bundle extras)
-            throws Exception {
-        // Try new-style call(AttributionSource, String, String, String, Bundle).
-        try {
-            Method callMethod = provider.getClass().getMethod("call",
-                    AttributionSource.class, String.class, String.class,
-                    String.class, Bundle.class);
-            return (Bundle) callMethod.invoke(provider, attrSource, authority,
-                    method, arg, extras);
-        } catch (NoSuchMethodException e) {
-            // Fall back to old-style call(String, String, String, Bundle).
-            Method callMethod = provider.getClass().getMethod("call",
-                    String.class, String.class, String.class, Bundle.class);
-            return (Bundle) callMethod.invoke(provider, authority, method, arg, extras);
-        }
+            String method, String arg, Bundle extras) throws Exception {
+        return AndroidCompat.callContentProvider(provider, authority,
+                Process.myUid(), "com.android.shell", method, arg, extras);
     }
     
     // Remove content provider reference.
     public static void removeContentProvider(Object activityService, String authority) 
             throws Exception {
-        removeContentProvider(activityService, authority, new Binder());
+        removeContentProvider(activityService, authority, 0, new Binder());
     }
 
     public static void removeContentProvider(Object activityService, String authority,
             IBinder token) throws Exception {
-        Class<?> iamClass = Class.forName("android.app.IActivityManager$Stub");
-        Object iam = iamClass.getMethod("asInterface", IBinder.class)
-                .invoke(null, (IBinder) activityService);
-        try {
-            Method remove = iam.getClass().getMethod("removeContentProviderExternal",
-                    String.class, IBinder.class);
-            remove.invoke(iam, authority, token);
-        } catch (NoSuchMethodException e) {
-            Method remove = iam.getClass().getMethod("removeContentProviderExternal",
-                    String.class, int.class);
-            remove.invoke(iam, authority, Process.myUid());
-        }
+        removeContentProvider(activityService, authority, 0, token);
+    }
+
+    public static void removeContentProvider(Object activityService, String authority,
+            int userId, IBinder token) throws Exception {
+        if (activityService == null) return;
+        Object iam = AndroidCompat.asActivityManager((IBinder) activityService);
+        AndroidCompat.removeContentProviderExternal(iam, authority, userId, token);
     }
     
     // Recover the owning package from a "<pkg>.shizuku" authority. Mirrors the
@@ -475,9 +449,12 @@ public class LibreLuokaProviderDelivery {
             IBinder activityBinder = (IBinder) serviceManager
                     .getMethod("getService", String.class)
                     .invoke(null, "activity");
-            Class<?> stub = Class.forName("android.app.IActivityManager$Stub");
-            Object activityManager = stub.getMethod("asInterface", IBinder.class)
-                    .invoke(null, activityBinder);
+            if (activityBinder == null) {
+                log("forceStopPackage failed for " + packageName + " user=" + userId
+                        + ": activity service unavailable");
+                return false;
+            }
+            Object activityManager = AndroidCompat.asActivityManager(activityBinder);
             Method forceStop = activityManager.getClass().getMethod(
                     "forceStopPackage", String.class, int.class);
             forceStop.invoke(activityManager, packageName, userId);
@@ -516,6 +493,9 @@ public class LibreLuokaProviderDelivery {
         Class<?> sm = Class.forName("android.os.ServiceManager");
         IBinder pmBinder = (IBinder) sm.getMethod("getService", String.class)
                 .invoke(null, "package");
+        if (pmBinder == null) {
+            throw new IllegalStateException("package service unavailable");
+        }
         Class<?> stub = Class.forName("android.content.pm.IPackageManager$Stub");
         return stub.getMethod("asInterface", IBinder.class).invoke(null, pmBinder);
     }

@@ -11,12 +11,12 @@ public final class DeploymentFilesTest {
         Path dex = Files.createFile(root.resolve("libreluoka_hybrid.dex"));
         Path jni = Files.createFile(root.resolve("liblibreluoka_server_jni.so"));
         Path launcher = Files.createFile(root.resolve("libreluoka_process_launcher"));
-        if (!DeploymentFiles.remove(root) || !DeploymentFiles.remove(root)
+        if (!DeploymentFiles.remove(root.toFile()) || !DeploymentFiles.remove(root.toFile())
                 || Files.exists(dex) || Files.exists(jni) || Files.exists(launcher)) {
             throw new AssertionError("incomplete or non-idempotent cleanup");
         }
         Files.createSymbolicLink(dex, grants);
-        if (DeploymentFiles.remove(root) || !Files.isSymbolicLink(dex)
+        if (DeploymentFiles.remove(root.toFile()) || !Files.isSymbolicLink(dex)
                 || !"keep".equals(Files.readString(grants)) || !"log".equals(Files.readString(log))) {
             throw new AssertionError("unexpected file affected");
         }

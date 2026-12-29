@@ -6,6 +6,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executor;
 
 final class OwnedChildController {
     static final int MAX_TOTAL_CHILDREN = 256;
@@ -14,12 +15,15 @@ final class OwnedChildController {
     static final int MAX_COMPLETED_ENDPOINTS_PER_OWNER = 64;
     interface Child {
         void cleanup(boolean terminate);
+
+        default void signalTerminate() {}
     }
 
     static final class OwnerToken {
         private OwnerToken() {}
     }
 
+    private final Executor cleanupExecutor;
     private final Set<OwnerToken> activeOwners = Collections.newSetFromMap(
             new IdentityHashMap<OwnerToken, Boolean>());
     private final Map<OwnerToken, Set<Child>> childrenByOwner = new IdentityHashMap<>();
@@ -27,6 +31,14 @@ final class OwnedChildController {
     private final Map<OwnerToken, Set<Child>> completedByOwner = new IdentityHashMap<>();
     private final Map<Child, OwnerToken> ownerByCompleted = new IdentityHashMap<>();
     private final List<Child> completedOrder = new ArrayList<>();
+
+    OwnedChildController() {
+        this(Runnable::run);
+    }
+
+    OwnedChildController(Executor cleanupExecutor) {
+        this.cleanupExecutor = cleanupExecutor == null ? Runnable::run : cleanupExecutor;
+    }
 
     synchronized OwnerToken newOwner() {
         OwnerToken owner = new OwnerToken();
@@ -49,7 +61,9 @@ final class OwnedChildController {
     }
 
     void cleanupOwner(OwnerToken owner) {
-        cleanup(takeOwner(owner), true);
+        List<Child> children = takeOwner(owner);
+        if (children.isEmpty()) return;
+        cleanupExecutor.execute(() -> cleanup(children, true));
     }
 
     boolean processExited(Child child) {
@@ -180,6 +194,14 @@ final class OwnedChildController {
     }
 
     private static void cleanup(List<Child> children, boolean terminate) {
+        if (terminate && children.size() > 1) {
+            for (Child child : children) {
+                try {
+                    child.signalTerminate();
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
         RuntimeException firstFailure = null;
         for (Child child : children) {
             try {

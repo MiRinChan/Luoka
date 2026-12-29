@@ -114,10 +114,10 @@ android {
     defaultConfig {
         applicationId = 'moe.shizuku.privileged.api'
         testInstrumentationRunner = 'io.github.libreluoka.naruru.BackendSwitchProbe'
-        minSdk = 36
+        minSdk = 24
         targetSdk = 37
-        versionCode = 5
-        versionName = '0.2.3'
+        versionCode = 6
+        versionName = '0.2.4'
 
         ndk {
             abiFilters(*luokaAbis)
@@ -125,9 +125,15 @@ android {
 
         externalNativeBuild {
             cmake {
-                arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-35'
-                targets 'naruru', 'luoka_py'
+                arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-24'
+                targets 'naruru', 'luoka_py', 'luoka_starter'
             }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
@@ -197,6 +203,8 @@ dependencies {
     // Root shell for the root-start button.
     implementation 'com.github.topjohnwu.libsu:core:6.0.0'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1'
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
 }
 
 // Bundle the hybrid server artifacts (dex + native .so + process launcher) as

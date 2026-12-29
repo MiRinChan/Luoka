@@ -37,4 +37,11 @@ if rg -F '<class name="java/lang/ProcessHandle"' "$api_versions" >/dev/null \
     echo "unexpected host process API in Android API 37 signatures" >&2
     exit 1
 fi
+
+python3 "$(dirname "$0")/check-dex-min-api.py" \
+    --min-api 24 \
+    --dexdump "$dexdump" \
+    --api-versions "$api_versions" \
+    "$dex"
+
 echo "remote process dex API check passed"

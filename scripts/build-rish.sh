@@ -33,7 +33,7 @@ for rish_abi in "${RISH_ABIS[@]}"; do
         -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
         -DCMAKE_BUILD_TYPE=Release \
         -DANDROID_ABI="$rish_abi" \
-        -DANDROID_PLATFORM=android-35
+        -DANDROID_PLATFORM=android-24
     "$CMAKE_BIN" --build "$build_dir"
 done
 
@@ -43,9 +43,9 @@ mkdir -p "$java_out/classes" "$java_out/dex"
 mapfile -d '' -t java_sources < <(find src/rish/java -name '*.java' -print0)
 # Include BinderContainer so RishMain can deserialize getBinder replies from RishProvider.
 java_sources+=("src/server/java/moe/shizuku/api/BinderContainer.java")
-javac --release 11 -cp "$JAR" -d "$java_out/classes" "${java_sources[@]}"
+javac --release 11 -Xlint:all -Werror -cp "$JAR" -d "$java_out/classes" "${java_sources[@]}"
 find "$java_out/classes" -name '*.class' -print0 \
-    | xargs -0 bash "$D8" --min-api 36 --output "$java_out/dex"
+    | xargs -0 bash "$D8" --min-api 24 --output "$java_out/dex"
 
 # Package classes.dex and every built ABI native library into build/rish/rish_shizuku.dex.
 bundle_out=build/rish
@@ -79,6 +79,12 @@ with zipfile.ZipFile(sys.argv[2], "w") as zf:
         add(f"lib/{abi.name}/liblibreluoka_rish.so", zipfile.ZIP_DEFLATED)
 PY
 rm -rf "$stage_dir"
+
+python3 scripts/check-dex-min-api.py \
+    --min-api 24 \
+    --dexdump "$ANDROID_HOME/build-tools/37.0.0/dexdump" \
+    --api-versions "$ANDROID_HOME/platforms/android-37.0/data/api-versions.xml" \
+    "$bundle_out/rish_shizuku.dex"
 
 echo "Built rish bundle: $bundle_out/rish_shizuku.dex"
 echo "Built rish DEX: $java_out/dex/classes.dex"

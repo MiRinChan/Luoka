@@ -9,15 +9,17 @@ import android.net.nsd.NsdServiceInfo;
 import android.os.Build;
 import android.util.Log;
 
+import io.github.libreluoka.naruru.scripts.ScriptJson;
+
 import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 
 /** Owns phone-local Wireless debugging discovery, pairing identity, and one-shot startup. */
 final class WirelessAdbController {
@@ -29,6 +31,37 @@ final class WirelessAdbController {
     private static final String PREF_GUID = "paired_guid";
     private static final int MAX_STATUS = 4096;
 
+    enum TcpCloseStatus { ALREADY_CLOSED, CLOSED, FAILED }
+
+    static final class TcpCloseResult {
+        final TcpCloseStatus status;
+        final int port;
+        final String detail;
+
+        TcpCloseResult(TcpCloseStatus status, int port, String detail) {
+            this.status = status;
+            this.port = port;
+            this.detail = detail == null ? "" : detail;
+        }
+    }
+
+    static final class WirelessSnapshot {
+        final String status;
+        final String pairingEndpoint;
+        final String connectEndpoint;
+        final String pairedGuid;
+        final boolean busy;
+
+        WirelessSnapshot(String status, String pairingEndpoint, String connectEndpoint,
+                String pairedGuid, boolean busy) {
+            this.status = status == null ? "" : status;
+            this.pairingEndpoint = pairingEndpoint == null ? "" : pairingEndpoint;
+            this.connectEndpoint = connectEndpoint == null ? "" : connectEndpoint;
+            this.pairedGuid = pairedGuid == null ? "" : pairedGuid;
+            this.busy = busy;
+        }
+    }
+
     interface Host {
         String loadPairedGuid();
 
@@ -36,7 +69,7 @@ final class WirelessAdbController {
 
         File keyDirectory() throws IOException;
 
-        File startScriptFile() throws IOException;
+        File starterFile() throws IOException;
 
         boolean areNotificationsEnabled();
 
@@ -48,6 +81,12 @@ final class WirelessAdbController {
                 String host, int port, AdbKeyMaterial identity, String command) throws Exception;
 
         void logError(String message, Throwable error);
+
+        default long appVersionCode() {
+            return -1L;
+        }
+
+        default void onStartSucceeded(String host, int port) {}
     }
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
@@ -87,9 +126,16 @@ final class WirelessAdbController {
         }
 
         @Override
-        public File startScriptFile() throws IOException {
+        public File starterFile() throws IOException {
             if (appContext == null) throw new IOException("Wireless ADB context is unavailable");
-            return new File(appContext.getExternalFilesDir(null), "start.sh");
+            File starter = NaruruAssets.getStarterFile(appContext);
+            if (starter == null) throw new IOException("Native starter binary is unavailable");
+            return starter;
+        }
+
+        @Override
+        public long appVersionCode() {
+            return SystemEnvironment.currentAppVersionCode(appContext);
         }
 
         @Override
@@ -103,7 +149,8 @@ final class WirelessAdbController {
             if (activity == null) {
                 throw new IllegalStateException("Foreground activity unavailable");
             }
-            activity.startForegroundService(
+            ApiCompat.startForegroundServiceCompat(
+                    activity,
                     new android.content.Intent(activity, WirelessPairingService.class));
         }
 
@@ -123,7 +170,210 @@ final class WirelessAdbController {
         public void logError(String message, Throwable error) {
             Log.e(TAG, message, error);
         }
+
+        @Override
+        public void onStartSucceeded(String host, int port) {
+            Context context = appContext;
+            if (context == null) return;
+            StartupConfigStore.recordLastStartMethod(context, LastStartMethod.Adb);
+            StartupConfigSnapshot config = StartupConfigStore.snapshot(context);
+            if (config.getAdbTcpEnabled()) {
+                try {
+                    switchToTcpAndRecord(context, host, port, true);
+                } catch (Exception error) {
+                    Log.w(TAG, "Could not switch ADB to TCP mode after start", error);
+                }
+            }
+            if (config.getDisableWirelessAfterStart()) {
+                disableWirelessDebuggingAfterStart(context);
+            }
+        }
     }, WORKER);
+
+    private static String buildStarterCommand(File starter, long versionCode, boolean ifStopped) {
+        StringBuilder cmd = new StringBuilder("LUOKA_START_METHOD=wireless ")
+                .append(RootStartup.quote(starter.getAbsolutePath()))
+                .append(" --background --all");
+        if (ifStopped) cmd.append(" --if-stopped");
+        if (versionCode > 0) cmd.append(" --version-code=").append(versionCode);
+        return cmd.toString();
+    }
+
+    private static File requireStarter(Context context) throws IOException {
+        File starter = NaruruAssets.getStarterFile(context);
+        if (starter == null || !starter.isFile()) {
+            throw new IOException("Native starter binary is unavailable");
+        }
+        return starter;
+    }
+
+    static WirelessAdbConnection.Result startDirectTcp(Context context, int port, boolean ifStopped)
+            throws Exception {
+        if (context == null) throw new IOException("Context unavailable");
+        if (port < 1 || port > StartupPoliciesKt.MAX_ADB_TCP_PORT) {
+            throw new IOException("Invalid ADB TCP port: " + port);
+        }
+        File starter = requireStarter(context);
+        AdbKeyMaterial identity = AdbKeyMaterial.loadOrCreate(
+                new File(context.getNoBackupFilesDir(), "wireless-adb"));
+        String command = buildStarterCommand(
+                starter, SystemEnvironment.currentAppVersionCode(context), ifStopped);
+        WirelessAdbConnection.Result result =
+                WirelessAdbConnection.startTcp("127.0.0.1", port, identity, command);
+        if (result.exitCode == 0) {
+            StartupConfigStore.recordLastStartMethod(context, LastStartMethod.Adb);
+            StartupConfigStore.setAdbTcpLastPort(context, port);
+        }
+        return result;
+    }
+
+    static WirelessAdbConnection.Result startWirelessBlocking(
+            Context context, String host, int port, boolean ifStopped) throws Exception {
+        if (context == null) throw new IOException("Context unavailable");
+        File starter = requireStarter(context);
+        AdbKeyMaterial identity = AdbKeyMaterial.loadOrCreate(
+                new File(context.getNoBackupFilesDir(), "wireless-adb"));
+        String command = buildStarterCommand(
+                starter, SystemEnvironment.currentAppVersionCode(context), ifStopped);
+        WirelessAdbConnection.Result result =
+                WirelessAdbConnection.start(host, port, identity, command);
+        if (result.exitCode == 0) {
+            StartupConfigStore.recordLastStartMethod(context, LastStartMethod.Adb);
+            StartupConfigSnapshot config = StartupConfigStore.snapshot(context);
+            if (config.getAdbTcpEnabled()) {
+                try {
+                    switchToTcpAndRecord(context, host, port, true);
+                } catch (Exception error) {
+                    Log.w(TAG, "Could not switch ADB to TCP mode after wireless start", error);
+                }
+            }
+            if (config.getDisableWirelessAfterStart()) {
+                disableWirelessDebuggingAfterStart(context);
+            }
+        }
+        return result;
+    }
+
+    static int switchToTcpAndRecord(Context context, String host, int port, boolean useTls)
+            throws Exception {
+        StartupConfigSnapshot config = StartupConfigStore.snapshot(context);
+        int currentActive = SystemEnvironment.readAdbTcpPort();
+        AdbTcpPolicy.SwitchAction action = AdbTcpPolicy.INSTANCE.planSwitch(
+                currentActive,
+                config.getAdbTcpPortMode(),
+                config.getAdbTcpCustomPort(),
+                () -> StartupPoliciesKt.RANDOM_TCP_PORT_MIN
+                        + new java.security.SecureRandom().nextInt(
+                        StartupPoliciesKt.RANDOM_TCP_PORT_MAX
+                                - StartupPoliciesKt.RANDOM_TCP_PORT_MIN + 1));
+        if (action instanceof AdbTcpPolicy.SwitchAction.ReuseExisting) {
+            int existing = ((AdbTcpPolicy.SwitchAction.ReuseExisting) action).getPort();
+            StartupConfigStore.setAdbTcpLastPort(context, existing);
+            Log.i(TAG, "Reusing active ADB TCP port " + existing);
+            return existing;
+        }
+        int targetPort = ((AdbTcpPolicy.SwitchAction.SwitchTo) action).getPort();
+        AdbKeyMaterial identity = AdbKeyMaterial.loadOrCreate(
+                new File(context.getNoBackupFilesDir(), "wireless-adb"));
+        String response = WirelessAdbConnection.switchToTcp(host, port, identity, targetPort, useTls);
+        StartupConfigStore.setAdbTcpLastPort(context, targetPort);
+        Log.i(TAG, "Switched ADB to TCP port " + targetPort + ": " + response);
+        return targetPort;
+    }
+
+    static boolean switchActiveTcpPort(Context context, int newPort) throws Exception {
+        if (newPort < StartupPoliciesKt.MIN_ADB_TCP_PORT
+                || newPort > StartupPoliciesKt.MAX_ADB_TCP_PORT) return false;
+        int currentActive = SystemEnvironment.readAdbTcpPort();
+        if (currentActive <= 0) return false;
+        AdbKeyMaterial identity = AdbKeyMaterial.loadOrCreate(
+                new File(context.getNoBackupFilesDir(), "wireless-adb"));
+        WirelessAdbConnection.switchToTcp("127.0.0.1", currentActive, identity, newPort, false);
+        StartupConfigStore.setAdbTcpLastPort(context, newPort);
+        return true;
+    }
+
+    static boolean isRpcOk(String reply, boolean requireExitCodeZero) {
+        if (reply == null || reply.isEmpty()) return false;
+        try {
+            Object parsed = ScriptJson.INSTANCE.parse(reply);
+            if (!(parsed instanceof Map<?, ?> map) || !Boolean.TRUE.equals(map.get("ok"))) {
+                return false;
+            }
+            if (!requireExitCodeZero) return true;
+            Object result = map.get("result");
+            if (!(result instanceof Map<?, ?> resMap)) return false;
+            Object exitCode = resMap.get("exit_code");
+            return exitCode instanceof Long && ((Long) exitCode) == 0L;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    static TcpCloseResult disableTcpNow(Context context) {
+        int activePort = SystemEnvironment.readAdbTcpPort();
+        if (activePort <= 0) {
+            StartupConfigStore.setAdbTcpLastPort(context, -1);
+            return new TcpCloseResult(TcpCloseStatus.ALREADY_CLOSED, -1, "");
+        }
+        try {
+            AdbKeyMaterial identity = AdbKeyMaterial.loadOrCreate(
+                    new File(context.getNoBackupFilesDir(), "wireless-adb"));
+            String response = WirelessAdbConnection.disableTcp("127.0.0.1", activePort, identity);
+            StartupConfigStore.setAdbTcpLastPort(context, -1);
+            return new TcpCloseResult(TcpCloseStatus.CLOSED, activePort, response);
+        } catch (Exception tcpError) {
+            Log.w(TAG, "Direct usb: switch failed; attempting server shell fallback", tcpError);
+            if (NaruruBridge.isConnected() && NaruruBridge.getServerUid() == 0) {
+                String reply = NaruruBridge.invokeScriptRpc(
+                        "shell.run",
+                        "{\"cmd\":\"setprop service.adb.tcp.port -1 && setprop ctl.restart adbd\"}");
+                if (isRpcOk(reply, true)) {
+                    StartupConfigStore.setAdbTcpLastPort(context, -1);
+                    return new TcpCloseResult(TcpCloseStatus.CLOSED, activePort, "");
+                }
+            }
+            return new TcpCloseResult(TcpCloseStatus.FAILED, activePort, safeMessage(tcpError));
+        }
+    }
+
+    static WirelessDisableOutcome disableWirelessDebuggingAfterStart(Context context) {
+        return WirelessDisablePolicy.INSTANCE.tryDisableWithRetry(
+                () -> SystemEnvironment.hasWriteSecureSettings(context),
+                () -> SystemEnvironment.disableWirelessDebuggingDirect(context),
+                NaruruBridge::isConnected,
+                () -> {
+                    String reply = NaruruBridge.invokeScriptRpc(
+                            "settings.put",
+                            "{\"namespace\":\"global\",\"key\":\"adb_wifi_enabled\",\"value\":\"0\"}");
+                    return isRpcOk(reply, false);
+                },
+                millis -> {
+                    try {
+                        Thread.sleep(millis);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return kotlin.Unit.INSTANCE;
+                },
+                10,
+                500L);
+    }
+
+    static synchronized long beginDialogDiscovery(Context context) {
+        initialize(context);
+        if (!SystemEnvironment.supportsTlsWirelessDebugging(context)) {
+            DEFAULT_ENGINE.setStatus(
+                    "TLS Wireless debugging requires Android 11 or later. Use ADB TCP, USB ADB, or Root instead.");
+            return DEFAULT_ENGINE.currentGeneration();
+        }
+        startDiscovery(true);
+        return DEFAULT_ENGINE.currentGeneration();
+    }
+
+    static synchronized void stopDialogDiscovery(long generation) {
+        stopForegroundDiscovery(generation);
+    }
 
     static void observeNotifications(Runnable observer) {
         DEFAULT_ENGINE.observeNotifications(observer);
@@ -160,17 +410,13 @@ final class WirelessAdbController {
         }
     }
 
-    static void setInputEdit(int field, String value) {
-        DEFAULT_ENGINE.setInputEdit(field, value);
-    }
-
     static void initialize(Context context) {
         if (context == null) return;
         appContext = context.getApplicationContext();
         DEFAULT_ENGINE.initialize();
     }
 
-    static String[] snapshot() {
+    static WirelessSnapshot snapshot() {
         return DEFAULT_ENGINE.snapshot();
     }
 
@@ -180,6 +426,11 @@ final class WirelessAdbController {
             return;
         }
         initialize(activity);
+        if (!SystemEnvironment.supportsTlsWirelessDebugging(activity)) {
+            DEFAULT_ENGINE.setStatus(
+                    "TLS Wireless debugging requires Android 11 or later. Use ADB TCP, USB ADB, or Root instead.");
+            return;
+        }
         if (!WirelessPairingService.canNotify(activity)) {
             requestDiscovery(activity);
             return;
@@ -220,6 +471,11 @@ final class WirelessAdbController {
     // A user-initiated restart needs only the saved device's connection service.
     static synchronized long findPairedConnection(Context context) {
         initialize(context);
+        if (!SystemEnvironment.supportsTlsWirelessDebugging(context)) {
+            DEFAULT_ENGINE.setStatus(
+                    "TLS Wireless debugging requires Android 11 or later. Use ADB TCP, USB ADB, or Root instead.");
+            return DEFAULT_ENGINE.currentGeneration();
+        }
         startDiscovery(false);
         return DEFAULT_ENGINE.currentGeneration();
     }
@@ -377,7 +633,6 @@ final class WirelessAdbController {
         private final AtomicLong pairingRevision = new AtomicLong();
         private final AtomicLong pairingCancellation = new AtomicLong();
         private final Object credentialLock = new Object();
-        private final AtomicReference<String[]> inputEdit = new AtomicReference<>();
 
         Engine(Host host, Executor worker) {
             this.host = host;
@@ -414,29 +669,20 @@ final class WirelessAdbController {
             }
         }
 
-        void setInputEdit(int field, String value) {
-            if (field < 0 || field > 2 || value == null) return;
-            inputEdit.set(new String[] {Integer.toString(field), value});
-        }
-
         void initialize() {
             String loaded = host.loadPairedGuid();
             pairedGuid = loaded == null ? "" : loaded;
             discovery.setPairedGuid(pairedGuid);
         }
 
-        String[] snapshot() {
+        WirelessSnapshot snapshot() {
             String[] endpoints = discovery.snapshot();
-            String[] edit = inputEdit.getAndSet(null);
-            return new String[] {
+            return new WirelessSnapshot(
                     status,
                     endpoints[1],
                     endpoints[3],
                     pairedGuid,
-                    busy.get() ? "1" : "0",
-                    edit == null ? "" : edit[0],
-                    edit == null ? "" : edit[1]
-            };
+                    busy.get());
         }
 
         void pair(String endpointText, String code) {
@@ -511,12 +757,11 @@ final class WirelessAdbController {
                                     "Discovered connect service is not the paired device");
                         }
                         AdbKeyMaterial identity = AdbKeyMaterial.loadOrCreate(host.keyDirectory());
-                        File startScript = host.startScriptFile();
-                        if (startScript == null || !startScript.isFile()) {
-                            throw new IOException("Canonical start script is not extracted");
+                        File starter = host.starterFile();
+                        if (starter == null || !starter.isFile()) {
+                            throw new IOException("Native starter binary is unavailable");
                         }
-                        String command = "LUOKA_START_METHOD=wireless sh '" + startScript.getAbsolutePath()
-                                + "' --background --all";
+                        String command = buildStarterCommand(starter, host.appVersionCode(), false);
                         WirelessAdbConnection.Result result = host.connectAndStart(
                                 endpoint.host, endpoint.port, identity, command);
                         String detail = result.stdout + result.stderr;
@@ -526,6 +771,11 @@ final class WirelessAdbController {
                         }
                         completedStartupStatus = "Wireless start command completed successfully"
                                 + (detail.isEmpty() ? "" : "\n" + detail.trim());
+                        setStatus(completedStartupStatus);
+                        host.onStartSucceeded(endpoint.host, endpoint.port);
+                    } catch (WirelessAdbConnection.AdbPairingRequiredException e) {
+                        host.logError("Wireless start requires re-pairing", e);
+                        completedStartupStatus = "Pairing required: " + safeMessage(e);
                         setStatus(completedStartupStatus);
                     } catch (Exception e) {
                         host.logError("Wireless start failed", e);

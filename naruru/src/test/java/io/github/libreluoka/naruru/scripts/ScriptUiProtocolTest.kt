@@ -90,6 +90,9 @@ class ScriptUiProtocolTest {
         val path = "assets/chart..png"
         val image = ScriptUiNodeParser.parseNodes(listOf(mapOf("type" to "Image", "src" to path))).single()
         assertEquals(path, (image as ScriptUiNode.Image).src)
+        val parsedFloat = ScriptJson.parse("""[{"type":"Image","src":"assets/chart.png","height_dp":240.0}]""") as List<*>
+        val floatImage = ScriptUiNodeParser.parseNodes(parsedFloat).single() as ScriptUiNode.Image
+        assertEquals(240, floatImage.heightDp)
         assertEquals(1, assetSampleSize(1, 1024))
         assertEquals(2, assetSampleSize(1025, 1))
         assertEquals(32, assetSampleSize(32, 32768))

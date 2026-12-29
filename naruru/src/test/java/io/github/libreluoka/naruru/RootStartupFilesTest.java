@@ -2,6 +2,7 @@ package io.github.libreluoka.naruru;
 
 import static org.junit.Assert.*;
 
+import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -20,12 +21,12 @@ public class RootStartupFilesTest {
         Path unrelated = Files.write(root.resolve("user-data"), new byte[]{2});
         long now = System.currentTimeMillis();
         Files.setLastModifiedTime(stale, FileTime.fromMillis(now - RootStartupFiles.RETENTION_MILLIS));
-        Path created = RootStartupFiles.create(root, now);
+        File created = RootStartupFiles.create(root.toFile(), now);
         assertFalse(Files.exists(stale));
-        assertTrue(Files.isDirectory(created));
+        assertTrue(created.isDirectory());
         assertArrayEquals(new byte[]{2}, Files.readAllBytes(unrelated));
         RootStartupFiles.remove(created);
-        assertFalse(Files.exists(created));
+        assertFalse(created.exists());
     }
 
     @Test public void recentAndFutureDirectoriesArePreserved() throws Exception {
@@ -35,7 +36,7 @@ public class RootStartupFilesTest {
         long now = System.currentTimeMillis();
         Files.setLastModifiedTime(recent, FileTime.fromMillis(now - RootStartupFiles.RETENTION_MILLIS + 1));
         Files.setLastModifiedTime(future, FileTime.fromMillis(now + 10_000));
-        RootStartupFiles.remove(RootStartupFiles.create(root, now));
+        RootStartupFiles.remove(RootStartupFiles.create(root.toFile(), now));
         assertTrue(Files.exists(recent));
         assertTrue(Files.exists(future));
     }
@@ -44,10 +45,10 @@ public class RootStartupFilesTest {
         Path root = temporary.newFolder().toPath();
         Path outside = temporary.newFolder().toPath();
         Path protectedFile = Files.write(outside.resolve("keep"), new byte[]{3});
-        Path staging = RootStartupFiles.create(root, System.currentTimeMillis());
-        Files.createSymbolicLink(staging.resolve("outside"), outside);
+        File staging = RootStartupFiles.create(root.toFile(), System.currentTimeMillis());
+        Files.createSymbolicLink(staging.toPath().resolve("outside"), outside);
         RootStartupFiles.remove(staging);
-        assertFalse(Files.exists(staging));
+        assertFalse(staging.exists());
         assertArrayEquals(new byte[]{3}, Files.readAllBytes(protectedFile));
     }
 }

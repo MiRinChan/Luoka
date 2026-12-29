@@ -103,25 +103,19 @@ class NaruruActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        window.isNavigationBarContrastEnforced = false
+        ApiCompat.setNavigationBarContrastEnforced(window, false)
         notificationPermissionRequested =
             savedInstanceState?.getBoolean(STATE_NOTIFICATION_REQUESTED) == true
-
-        viewModel = ViewModelProvider(this)[NaruruViewModel::class.java]
 
         NaruruBridge.init()
         val appContext = applicationContext
         ScriptBus.initialize(appContext)
+        viewModel = ViewModelProvider(this)[NaruruViewModel::class.java]
         pickerOwnerId = savedInstanceState?.getString("pickerOwner") ?: pickerOwnerId
         savedInstanceState?.getLong("pickerGeneration")?.takeIf { it != 0L }?.let(::registerDirectoryPicker)
         ScriptBus.host.attachActivity(scriptActivityBridge)
         ScriptNotifications.ensureChannel(appContext)
         handleScriptIntent(intent)
-        // Asset copies take several megabytes of I/O; start requests wait for them.
-        viewModel.extractAssetsOnce {
-            NaruruBridge.extractStartScript(appContext)
-            NaruruBridge.extractHybridArtifacts(appContext)
-        }
         NaruruBridge.attachManager(appContext)
 
         lifecycleScope.launch {
@@ -130,20 +124,20 @@ class NaruruActivity : ComponentActivity() {
 
         val actions = ActivityActions()
         // Binder delivery can follow the first disconnected snapshot on a cold launch.
-        var landing by mutableStateOf<NavRoute?>(null)
         setContent {
             val state = viewModel.uiState
-            val start = landing
+            val start = viewModel.landingRoute
             if (start == null) {
                 val waiting = viewModel.expectServer && savedInstanceState == null
                 LaunchedEffect(state.server.connected) {
                     if (!state.server.connected) delay(if (waiting) 5500L else 500L)
-                    if (landing == null) {
+                    if (viewModel.landingRoute == null) {
                         if (!viewModel.uiState.server.connected) viewModel.forgetConnectionHint()
-                        landing = if (viewModel.uiState.server.connected) NavRoute.Apps else NavRoute.Home
+                        viewModel.landingRoute =
+                            if (viewModel.uiState.server.connected) NavRoute.Apps else NavRoute.Home
                     }
                 }
-                ConnectionCheck(waiting) { landing = NavRoute.Home }
+                ConnectionCheck(waiting) { viewModel.landingRoute = NavRoute.Home }
             } else {
                 NaruruApp(
                     state = state,
@@ -164,6 +158,7 @@ class NaruruActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ScriptBus.host.attachActivity(scriptActivityBridge)
+        viewModel.refreshSystemState()
         // Background activity launch rules can block the permission dialog; recover it here.
         NaruruBridge.showPendingRequestDialogIfAny(this)
         if (returningFromNotifications) {
@@ -262,14 +257,18 @@ class NaruruActivity : ComponentActivity() {
         override fun startRoot() = viewModel.startRoot()
         override fun openDeveloperOptions() = viewModel.openDeveloperOptions(this@NaruruActivity)
         override fun openPairingNotifications() {
-            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            val intent = ApiCompat.notificationSettingsIntent(this@NaruruActivity)
             returningFromNotifications = true
-            startActivity(intent)
+            runCatching { startActivity(intent) }
         }
         override fun discoverWireless() {
             connectionSearch?.cancel()
-            if (!notificationPermissionRequested &&
+            if (!SystemEnvironment.supportsTlsWirelessDebugging(this@NaruruActivity)) {
+                viewModel.discoverWireless(this@NaruruActivity)
+                return
+            }
+            if (Build.VERSION.SDK_INT >= 33 &&
+                !notificationPermissionRequested &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             ) {
                 notificationPermissionRequested = true
@@ -330,7 +329,40 @@ class NaruruActivity : ComponentActivity() {
             viewModel.setScriptTriggerEnabled(scriptId, trigger, enabled)
 
         override fun setGrant(app: AuthorizedAppItem, allow: Boolean) = viewModel.setGrant(app, allow)
-        override fun setRootAutoStart(enabled: Boolean) = viewModel.setRootAutoStart(enabled)
+        override fun setRootAutoStart(enabled: Boolean) = viewModel.setBootAutoStart(enabled)
+        override fun setBootAutoStart(enabled: Boolean) = viewModel.setBootAutoStart(enabled)
+        override fun setWatchdogEnabled(enabled: Boolean) = viewModel.setWatchdogEnabled(enabled)
+        override fun setAutoUpdateService(enabled: Boolean) = viewModel.setAutoUpdateService(enabled)
+        override fun setAdbTcpEnabled(enabled: Boolean) = viewModel.setAdbTcpEnabled(enabled)
+        override fun closeAdbTcpPortNow() = viewModel.closeAdbTcpPortNow()
+        override fun setAdbTcpPortMode(mode: AdbTcpPortMode) = viewModel.setAdbTcpPortMode(mode)
+        override fun setAdbTcpCustomPort(port: Int) = viewModel.setAdbTcpCustomPort(port)
+        override fun setStopAfterBootAdbTcp(enabled: Boolean) = viewModel.setStopAfterBootAdbTcp(enabled)
+        override fun setDisableWirelessAfterStart(enabled: Boolean) =
+            viewModel.setDisableWirelessAfterStart(enabled)
+        override fun setPairingMode(mode: PairingMode) = viewModel.setPairingMode(mode)
+        override fun setTvTcpPort(port: Int, restartNow: Boolean) = viewModel.setTvTcpPort(port, restartNow)
+        override fun pairWithCode(endpoint: String, code: String) = viewModel.pairWithCode(endpoint, code)
+        override fun startDialogPairingDiscovery() = viewModel.startDialogPairingDiscovery()
+        override fun stopDialogPairingDiscovery() = viewModel.stopDialogPairingDiscovery()
+        override fun openBatteryOptimizationSettings() {
+            val requestIntent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.fromParts("package", packageName, null),
+            )
+            try {
+                startActivity(requestIntent)
+            } catch (_: RuntimeException) {
+                runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            }
+        }
+        override fun openNotificationChannelSettings() {
+            val intent = ApiCompat.notificationSettingsIntent(this@NaruruActivity)
+            runCatching { startActivity(intent) }
+        }
+        override fun openAccessibilitySettings() {
+            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
         override fun stopServer(clear: Boolean) = viewModel.stopServer(clear)
     }
 

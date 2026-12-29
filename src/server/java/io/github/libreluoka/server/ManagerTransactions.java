@@ -40,7 +40,7 @@ final class ManagerTransactions {
         if (clear && (data.dataAvail() != 0 || reply == null)) {
             throw new IllegalArgumentException("clearAndStop takes no arguments and requires a reply");
         }
-        boolean removed = !clear || DeploymentFiles.remove(java.nio.file.Paths.get("/data/local/tmp"));
+        boolean removed = !clear || DeploymentFiles.remove(new java.io.File("/data/local/tmp"));
         LibreLuokaHybridServer.log("exit: shutting down by manager request");
         if (reply != null) {
             reply.writeNoException();
@@ -101,7 +101,7 @@ final class ManagerTransactions {
                 }
             }
         }
-        data.enforceNoDataAvail();
+        AndroidCompat.enforceNoDataAvail(data);
         LibreLuokaHybridServer.log("dispatchPermissionResult: uid=" + requestUid
                 + " pid=" + requestPid + " allowed=" + allowed + " onetime=" + onetime);
 

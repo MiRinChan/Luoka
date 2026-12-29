@@ -17,7 +17,6 @@ package io.github.libreluoka.server;
 //   flags <uid>         — show current flags for uid
 //   exit                — request graceful server shutdown
 
-import android.content.AttributionSource;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -263,27 +262,29 @@ public class LibreLuokaManager {
         Class<?> sm = Class.forName("android.os.ServiceManager");
         IBinder activityBinder = (IBinder) sm.getMethod("getService", String.class)
                 .invoke(null, "activity");
-        Class<?> iamClass = Class.forName("android.app.IActivityManager$Stub");
-        Object iam = iamClass.getMethod("asInterface", IBinder.class)
-                .invoke(null, activityBinder);
+        Object iam = AndroidCompat.asActivityManager(activityBinder);
         IBinder token = new Binder();
-        Method gcp = iam.getClass().getMethod("getContentProviderExternal",
-                String.class, int.class, IBinder.class, String.class);
-        Object holder = gcp.invoke(iam, authority, 0, token, "com.android.shell");
-        if (holder == null) return null;
-        Object provider = holder.getClass().getField("provider").get(holder);
-        AttributionSource attrSource = new AttributionSource.Builder(Process.myUid())
-                .setPackageName("com.android.shell").build();
-        Method callMethod = provider.getClass().getMethod("call",
-                AttributionSource.class, String.class, String.class, String.class, Bundle.class);
-        Bundle result = (Bundle) callMethod.invoke(provider, attrSource, authority,
-                "getBinder", null, new Bundle());
-        if (result == null) return null;
-        result.setClassLoader(LibreLuokaManager.class.getClassLoader());
-        Class<?> containerClass = Class.forName("moe.shizuku.api.BinderContainer");
-        Object container = result.getParcelable(
-                "moe.shizuku.privileged.api.intent.extra.BINDER", containerClass);
-        if (container == null) return null;
-        return (IBinder) containerClass.getField("binder").get(container);
+        boolean acquired = false;
+        try {
+            Object provider = AndroidCompat.getContentProviderExternal(
+                    iam, authority, 0, token, "com.android.shell");
+            if (provider == null) return null;
+            acquired = true;
+            Bundle result = AndroidCompat.callContentProvider(provider, authority,
+                    Process.myUid(), "com.android.shell", "getBinder", null, new Bundle());
+            if (result == null) return null;
+            result.setClassLoader(LibreLuokaManager.class.getClassLoader());
+            moe.shizuku.api.BinderContainer container = AndroidCompat.getParcelable(
+                    result, "moe.shizuku.privileged.api.intent.extra.BINDER",
+                    moe.shizuku.api.BinderContainer.class);
+            return container == null ? null : container.binder;
+        } finally {
+            if (acquired) {
+                try {
+                    AndroidCompat.removeContentProviderExternal(iam, authority, 0, token);
+                } catch (Exception ignored) {
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,5 @@
 package io.github.libreluoka.server;
 
-import android.content.AttributionSource;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -11,7 +10,6 @@ import android.os.Process;
 import android.os.RemoteException;
 
 import java.lang.reflect.Method;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
@@ -553,7 +551,7 @@ final class AttachTransactions {
     private static String newPermissionRequestToken() {
         byte[] bytes = new byte[16];
         LibreLuokaHybridServer.sPermissionRequestRandom.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        return AndroidCompat.base64UrlNoPadding(bytes);
     }
 
     private static void expirePendingPermissionRequest(
@@ -597,7 +595,7 @@ final class AttachTransactions {
             if (code != FIRST_CALL_TRANSACTION) return super.onTransact(code, data, reply, flags);
             LibreLuokaHybridServer.enforceManagerPermission();
             data.enforceInterface(DESCRIPTOR);
-            data.enforceNoDataAvail();
+            AndroidCompat.enforceNoDataAvail(data);
             if (!LibreLuokaHybridServer.sManagerRequestExecutor.tryExecute(this::present)) {
                 LibreLuokaHybridServer.log("queued dialog deferred: manager request queue full");
             }
@@ -637,6 +635,7 @@ final class AttachTransactions {
 
             Object activityService = null;
             IBinder providerToken = new Binder();
+            boolean acquired = false;
             Bundle replyBundle = null;
             try {
                 activityService = LibreLuokaHybridServer.getActivityManager();
@@ -652,21 +651,17 @@ final class AttachTransactions {
                     }
                     return;
                 }
+                acquired = true;
 
-                AttributionSource attrSource = new AttributionSource.Builder(Process.myUid())
-                        .setPackageName("com.android.shell")
-                        .build();
-                Method callMethod = provider.getClass().getMethod("call",
-                        AttributionSource.class, String.class, String.class,
-                        String.class, Bundle.class);
-                Object result = callMethod.invoke(provider, attrSource,
+                Bundle result = AndroidCompat.callContentProvider(provider,
                         LibreLuokaHybridServer.MANAGER_AUTHORITY,
+                        Process.myUid(), "com.android.shell",
                         "requestPermission", null, extras);
-                if (result instanceof Bundle) {
-                    replyBundle = (Bundle) result;
+                if (result != null) {
+                    replyBundle = result;
                     if (pending != null) {
-                        Messenger dismiss = replyBundle.getParcelable(
-                                "withdrawPresentation", Messenger.class);
+                        Messenger dismiss = AndroidCompat.getParcelable(
+                                replyBundle, "withdrawPresentation", Messenger.class);
                         if (dismiss != null) pending.onWithdrawal(() -> {
                             try {
                                 dismiss.send(Message.obtain());
@@ -689,11 +684,11 @@ final class AttachTransactions {
                 }
                 return;
             } finally {
-                if (activityService != null) {
+                if (acquired && activityService != null) {
                     try {
                         LibreLuokaProviderDelivery.removeContentProvider(
                                 activityService, LibreLuokaHybridServer.MANAGER_AUTHORITY,
-                                providerToken);
+                                0, providerToken);
                     } catch (Exception e) {
                         LibreLuokaHybridServer.log("requestPermissionFromManager release failed: "
                                 + e.getMessage());

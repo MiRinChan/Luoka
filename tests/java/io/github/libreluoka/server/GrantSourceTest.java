@@ -1,12 +1,12 @@
 package io.github.libreluoka.server;
 
-import java.nio.file.Path;
+import java.io.File;
 
 public final class GrantSourceTest {
     public static void main(String[] args) {
-        Path defaultPath = Path.of("/tmp/default-grants.txt");
+        File defaultPath = new File("/tmp/default-grants.txt");
         assertEquals(defaultPath, GrantSource.select(defaultPath, null));
-        assertEquals(Path.of("/tmp/custom-grants.txt"),
+        assertEquals(new File("/tmp/custom-grants.txt"),
                 GrantSource.select(defaultPath, "/tmp/custom-grants.txt"));
         try {
             GrantSource.select(defaultPath, "");

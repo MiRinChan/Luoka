@@ -1,7 +1,6 @@
 package io.github.libreluoka.naruru;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.RemoteInput;
@@ -14,18 +13,18 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.util.Log;
 import java.util.UUID;
 
 /** Keeps discovery and pairing alive while Settings owns the pairing dialog. */
 public final class WirelessPairingService extends Service {
+    private static final String TAG = "WirelessPairingService";
     static final String CHANNEL = "wireless-pairing";
     private static volatile boolean active;
 
     static boolean canNotify(Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager == null || !manager.areNotificationsEnabled()) return false;
-        NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
-        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+        return ApiCompat.isNotificationChannelEnabled(manager, CHANNEL);
     }
 
     static boolean isActive() { return active; }
@@ -50,17 +49,29 @@ public final class WirelessPairingService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.cancel(RESULT_NOTIFICATION);
-        manager.createNotificationChannel(new NotificationChannel(CHANNEL,
-                getString(R.string.wireless_pairing_title), NotificationManager.IMPORTANCE_DEFAULT));
-        startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
+        if (manager == null) {
+            Log.w(TAG, "NotificationManager unavailable; stopping wireless pairing service");
+            stopSelf();
+            return;
+        }
+        try {
+            manager.cancel(RESULT_NOTIFICATION);
+            ApiCompat.ensureNotificationChannel(manager, CHANNEL,
+                    getString(R.string.wireless_pairing_title), NotificationManager.IMPORTANCE_DEFAULT);
+            ApiCompat.startForegroundCompat(this, NOTIFICATION, notification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not start foreground wireless pairing service", error);
+            stopSelf();
+            return;
+        }
         WirelessAdbController.initialize(this);
         WirelessAdbController.observeNotifications(() -> main.post(this::refresh));
         active = true;
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null) { stopSelf(); return START_NOT_STICKY; }
+        if (!active || intent == null) { stopSelf(startId); return START_NOT_STICKY; }
         if (CANCEL.equals(intent.getAction())) {
             finish(getString(R.string.wireless_pairing_cancelled));
         } else if (REPLY.equals(intent.getAction())) {
@@ -78,8 +89,11 @@ public final class WirelessPairingService extends Service {
                 return START_NOT_STICKY;
             }
             if (code == null || !code.toString().matches("[0-9]{6}")) {
-                getSystemService(NotificationManager.class).notify(NOTIFICATION,
-                        notification(R.string.wireless_pairing_invalid_code));
+                NotificationManager manager = getSystemService(NotificationManager.class);
+                if (manager != null) {
+                    manager.notify(NOTIFICATION,
+                            notification(R.string.wireless_pairing_invalid_code));
+                }
                 return START_NOT_STICKY;
             }
             submitted = true;
@@ -116,7 +130,8 @@ public final class WirelessPairingService extends Service {
             token = UUID.randomUUID().toString();
             replyIntent = null;
         }
-        getSystemService(NotificationManager.class).notify(NOTIFICATION, notification());
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.notify(NOTIFICATION, notification());
     }
 
     private Notification notification() {
@@ -131,26 +146,28 @@ public final class WirelessPairingService extends Service {
                 PendingIntent.FLAG_IMMUTABLE);
         int heading = submitted ? R.string.wireless_pairing_busy : endpoint.isEmpty()
                 ? R.string.wireless_search_pairing : R.string.wireless_found_pairing;
-        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
+        Notification.Builder builder = ApiCompat.newNotificationBuilder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(getString(heading))
                 .setContentText(getString(message))
                 .setStyle(new Notification.BigTextStyle().bigText(getString(message)))
-                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setVisibility(Notification.VISIBILITY_SECRET)
                 .setOngoing(true).setOnlyAlertOnce(true);
+        ApiCompat.setForegroundServiceImmediate(builder);
         if (!submitted && !endpoint.isEmpty()) {
             if (replyIntent == null) {
                 Intent intent = new Intent(this, WirelessPairingService.class).setAction(REPLY)
                         .setData(Uri.parse("luoka-pairing:" + token)).putExtra("token", token);
-                replyIntent = PendingIntent.getService(this, 2102, intent, PendingIntent.FLAG_MUTABLE);
+                replyIntent = PendingIntent.getService(
+                        this, 2102, intent, ApiCompat.pendingIntentMutableFlag());
             }
-            builder.addAction(new Notification.Action.Builder(null,
+            Notification.Action.Builder replyAction = new Notification.Action.Builder(null,
                     getString(R.string.wireless_pairing_enter_code), replyIntent)
                     .addRemoteInput(new RemoteInput.Builder(REPLY)
-                            .setLabel(getString(R.string.wireless_pairing_enter_code)).build())
-                    .setAuthenticationRequired(true)
-                    .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build());
+                            .setLabel(getString(R.string.wireless_pairing_enter_code)).build());
+            ApiCompat.setAuthenticationRequired(replyAction, true);
+            ApiCompat.setSemanticActionReply(replyAction);
+            builder.addAction(replyAction.build());
         }
         if (!submitted) builder.addAction(new Notification.Action.Builder(null,
                 getString(android.R.string.cancel), cancel).build());
@@ -168,12 +185,13 @@ public final class WirelessPairingService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 2102,
                 new Intent(this, NaruruActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
+        Notification.Builder builder = ApiCompat.newNotificationBuilder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(getString(R.string.wireless_pairing_title))
                 .setContentIntent(open).setAutoCancel(true).setContentText(result)
                 .setStyle(new Notification.BigTextStyle().bigText(result));
-        getSystemService(NotificationManager.class).notify(RESULT_NOTIFICATION, builder.build());
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.notify(RESULT_NOTIFICATION, builder.build());
         stopSelf();
     }
 

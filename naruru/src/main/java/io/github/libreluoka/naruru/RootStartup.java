@@ -1,5 +1,6 @@
 package io.github.libreluoka.naruru;
 
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -12,8 +13,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,6 +20,9 @@ final class RootStartup {
     static final String SETTING = "root_auto_start";
     private static final String PREFS = "root-startup";
     private static final int LOG_LIMIT = 8192;
+    private static final long[] RETRY_DELAYS_MS = {2000L, 5000L};
+    private static final int FULL_TIMEOUT_SECONDS = 35;
+    private static final int FAST_TIMEOUT_SECONDS = 7;
 
     interface ShellSession extends AutoCloseable {
         boolean isRoot();
@@ -34,19 +36,21 @@ final class RootStartup {
     interface Host {
         boolean isEnabled();
 
-        Path filesDir();
-
-        long nowMillis();
-
-        String selectAbi() throws IOException;
-
-        void copyAsset(String asset, File destination) throws IOException;
+        File starterFile();
 
         ShellSession openShell();
 
         void record(String text);
 
         void warn(String message, Throwable error);
+
+        default long appVersionCode() {
+            return -1L;
+        }
+
+        default void sleepMillis(long millis) throws InterruptedException {
+            Thread.sleep(millis);
+        }
     }
 
     private static SharedPreferences preferences(Context context) {
@@ -75,44 +79,63 @@ final class RootStartup {
     }
 
     static void request(Context context) {
+        request(context, null);
+    }
+
+    static void request(Context context, BroadcastReceiver receiver) {
         if (!enabled(context)) return;
         try {
-            context.startForegroundService(new Intent(context, RootStartupService.class));
+            ApiCompat.startForegroundServiceCompat(
+                    context, new Intent(context, RootStartupService.class));
         } catch (RuntimeException error) {
-            record(context, "Automatic root startup could not begin: " + error.getMessage());
+            if (receiver == null) {
+                record(context, "Automatic root startup could not begin: " + error.getMessage());
+                return;
+            }
+            record(context, "Automatic root startup falling back from foreground service: "
+                    + error.getMessage());
+            final Context appContext = context.getApplicationContext();
+            final BroadcastReceiver.PendingResult pending = receiver.goAsync();
+            Thread fallback = new Thread(() -> {
+                try {
+                    run(appContext, false);
+                } finally {
+                    pending.finish();
+                }
+            }, "luoka-root-startup-fallback");
+            try {
+                fallback.start();
+            } catch (RuntimeException startError) {
+                pending.finish();
+                record(appContext, "Automatic root startup fallback failed: "
+                        + startError.getMessage());
+            }
         }
     }
 
-    static synchronized void run(Context context) {
-        Context storage = context.createDeviceProtectedStorageContext();
-        runWith(new Host() {
+    static synchronized boolean run(Context context) {
+        return run(context, true);
+    }
+
+    static synchronized boolean run(Context context, boolean allowRetries) {
+        return run(context, allowRetries, false);
+    }
+
+    static synchronized boolean runReplace(Context context) {
+        return run(context, true, true);
+    }
+
+    private static synchronized boolean run(
+            Context context, boolean allowRetries, boolean replaceRunning) {
+        return runWith(new Host() {
             @Override
             public boolean isEnabled() {
                 return enabled(context);
             }
 
             @Override
-            public Path filesDir() {
-                return storage.getFilesDir().toPath();
-            }
-
-            @Override
-            public long nowMillis() {
-                return System.currentTimeMillis();
-            }
-
-            @Override
-            public String selectAbi() throws IOException {
-                for (String candidate : Build.SUPPORTED_ABIS) {
-                    String[] files = context.getAssets().list("server/" + candidate);
-                    if (files != null && files.length > 0) return candidate;
-                }
-                return null;
-            }
-
-            @Override
-            public void copyAsset(String asset, File destination) throws IOException {
-                copy(context, asset, destination);
+            public File starterFile() {
+                return NaruruAssets.getStarterFile(context);
             }
 
             @Override
@@ -146,66 +169,116 @@ final class RootStartup {
             }
 
             @Override
+            public long appVersionCode() {
+                return SystemEnvironment.currentAppVersionCode(context);
+            }
+
+            @Override
             public void warn(String message, Throwable error) {
                 Log.w("LuokaRootStartup", message, error);
             }
-        });
+        }, allowRetries, replaceRunning);
     }
 
-    static synchronized void runWith(Host host) {
-        if (!host.isEnabled()) return;
-        File staging = null;
+    static synchronized boolean runWith(Host host) {
+        return runWith(host, true, false);
+    }
+
+    static synchronized boolean runWith(Host host, boolean allowRetries) {
+        return runWith(host, allowRetries, false);
+    }
+
+    static synchronized boolean runWith(Host host, boolean allowRetries, boolean replaceRunning) {
+        if (!host.isEnabled() && !replaceRunning) return false;
         try {
-            staging = RootStartupFiles.create(host.filesDir(), host.nowMillis()).toFile();
-            String abi = host.selectAbi();
-            if (abi == null) throw new IOException("No compatible root server ABI");
-            host.copyAsset("start.sh", new File(staging, "start.sh"));
-            host.copyAsset("libreluoka_hybrid.dex", new File(staging, "libreluoka_hybrid.dex"));
-            File nativeDir = new File(staging, "server/" + abi);
-            if (!nativeDir.mkdirs()) throw new IOException("Cannot stage native artifacts");
-            for (String name : new String[] {"liblibreluoka_server_jni.so", "libreluoka_process_launcher"}) {
-                host.copyAsset("server/" + abi + "/" + name, new File(nativeDir, name));
+            File starter = host.starterFile();
+            if (starter == null || !starter.isFile()) {
+                throw new IOException("Native starter binary is unavailable");
             }
-            Files.write(new File(staging, "hybrid_abi").toPath(), abi.getBytes(StandardCharsets.UTF_8));
-            if (!host.isEnabled()) return;
-            host.record("Starting root server after boot or package update");
-            List<String> output = new ArrayList<>();
-            try (ShellSession shell = host.openShell()) {
-                if (!shell.isRoot()) {
-                    throw new IOException("Root permission is unavailable; open Luoka and allow root");
+            if (!host.isEnabled() && !replaceRunning) return false;
+            host.record(replaceRunning
+                    ? "Replacing root server after package update"
+                    : "Starting root server after boot or package update");
+            int maxAttempts = allowRetries ? RETRY_DELAYS_MS.length + 1 : 1;
+            int timeoutSeconds = allowRetries ? FULL_TIMEOUT_SECONDS : FAST_TIMEOUT_SECONDS;
+            StringBuilder shellCommand = new StringBuilder(quote(starter.getAbsolutePath()))
+                    .append(" --background --all");
+            if (!replaceRunning) shellCommand.append(" --if-stopped");
+            long versionCode = host.appVersionCode();
+            if (versionCode > 0) {
+                shellCommand.append(" --version-code=").append(versionCode);
+            }
+            String command = wrapWithTimeout(timeoutSeconds, shellCommand.toString());
+            for (int attempt = 0; attempt < maxAttempts; attempt++) {
+                if (!host.isEnabled() && !replaceRunning) return false;
+                ShellSession shell = null;
+                try {
+                    shell = host.openShell();
+                } catch (RuntimeException error) {
+                    if (attempt + 1 < maxAttempts) {
+                        host.warn("Root shell open failed on attempt " + (attempt + 1)
+                                + "; retrying", error);
+                        host.sleepMillis(RETRY_DELAYS_MS[attempt]);
+                        continue;
+                    }
+                    throw new IOException(
+                            "Root permission is unavailable; open Luoka and allow root", error);
                 }
-                if (!host.isEnabled()) return;
-                String command = "/system/bin/timeout 25 sh " + quote(new File(staging, "start.sh").getPath())
-                        + " --background --all --if-stopped --app-files=" + quote(staging.getPath());
-                int exitCode = shell.exec(command, output);
-                host.record("Automatic root startup exit=" + exitCode + "\n"
-                        + String.join("\n", output));
+                try (ShellSession opened = shell) {
+                    if (!opened.isRoot()) {
+                        if (attempt + 1 < maxAttempts) {
+                            host.warn("Root unavailable on attempt " + (attempt + 1)
+                                    + "; retrying", null);
+                            host.sleepMillis(RETRY_DELAYS_MS[attempt]);
+                            continue;
+                        }
+                        throw new IOException(
+                                "Root permission is unavailable; open Luoka and allow root");
+                    }
+                    if (!host.isEnabled() && !replaceRunning) return false;
+                    List<String> output = new ArrayList<>();
+                    int exitCode = opened.exec(command, output);
+                    if (exitCode == 0) {
+                        host.record("Automatic root startup exit=0\n"
+                                + CompatIo.joinLines(output));
+                        return true;
+                    }
+                    boolean transientExit = isTransientExitCode(exitCode);
+                    if (transientExit && attempt + 1 < maxAttempts) {
+                        host.warn("Automatic root startup transient exit=" + exitCode
+                                + " on attempt " + (attempt + 1) + "; retrying", null);
+                        host.sleepMillis(RETRY_DELAYS_MS[attempt]);
+                        continue;
+                    }
+                    host.record("Automatic root startup exit=" + exitCode + "\n"
+                            + CompatIo.joinLines(output));
+                    return false;
+                }
             }
+            return false;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            host.record("Automatic root startup failed: interrupted");
+            return false;
         } catch (Exception error) {
             host.record("Automatic root startup failed: " + error.getMessage());
-        } finally {
-            if (staging != null) {
-                try {
-                    RootStartupFiles.remove(staging.toPath());
-                } catch (IOException error) {
-                    host.warn("Could not remove startup staging", error);
-                }
-            }
+            return false;
         }
     }
 
-    private static void copy(Context context, String asset, File destination) throws IOException {
-        try (InputStream input = context.getAssets().open(asset);
-                FileOutputStream output = new FileOutputStream(destination)) {
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            output.getFD().sync();
-        }
-        if (!destination.setReadOnly()) throw new IOException("Cannot seal " + destination.getName());
+    static String wrapWithTimeout(int timeoutSeconds, String shellCommand) {
+        return "if [ -x /system/bin/timeout ]; then /system/bin/timeout " + timeoutSeconds + " "
+                + shellCommand
+                + "; elif command -v timeout >/dev/null 2>&1; then timeout " + timeoutSeconds + " "
+                + shellCommand
+                + "; else " + shellCommand + "; fi";
     }
 
-    private static String quote(String value) { return "'" + value.replace("'", "'\\''") + "'"; }
+    private static boolean isTransientExitCode(int exitCode) {
+        return exitCode == 4 || exitCode == 6 || exitCode == 7 || exitCode == 124;
+    }
+
+    static String quote(String value) { return "'" + value.replace("'", "'\\''") + "'"; }
 
     private RootStartup() {}
 }

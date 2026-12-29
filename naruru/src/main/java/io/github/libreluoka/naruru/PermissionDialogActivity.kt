@@ -1,9 +1,6 @@
 package io.github.libreluoka.naruru
 
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Bundle
 import android.os.Process
 import android.util.Log
@@ -17,11 +14,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.lifecycleScope
 import io.github.libreluoka.naruru.ui.PermissionDialogCard
 import io.github.libreluoka.naruru.ui.PermissionDialogUiState
 import io.github.libreluoka.naruru.ui.PermissionPromptPhase
 import io.github.libreluoka.naruru.ui.theme.NaruruTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Accessible Jetpack Compose (Material 3) permission confirmation dialog.
@@ -44,6 +44,7 @@ class PermissionDialogActivity : ComponentActivity() {
     private var dialogRegistered: Boolean = false
 
     private var promptPhase by mutableStateOf(PermissionPromptPhase.Prompt)
+    private var appLabel by mutableStateOf("")
     private var appIcon by mutableStateOf<ImageBitmap?>(null)
 
     private val resolutionListener = PermissionRequest.ResolutionListener {
@@ -75,11 +76,22 @@ class PermissionDialogActivity : ComponentActivity() {
             return
         }
 
-        window.setHideOverlayWindows(true)
+        ApiCompat.setHideOverlayWindows(window, true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val label = AppLabelResolver.resolve(this, userId, packageNameValue)
-        appIcon = loadRequesterIcon(userId, packageNameValue)
+        appLabel = packageNameValue
+        val appContext = applicationContext
+        val sizePx = (48f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val sameUser = userId == Process.myUid() / PER_USER_RANGE
+        lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val resolvedLabel = AppLabelResolver.resolve(appContext, userId, packageNameValue)
+                val icon = if (sameUser) AppIconLoader.load(appContext, packageNameValue, sizePx, TAG) else null
+                resolvedLabel to icon
+            }
+            appLabel = loaded.first
+            appIcon = loaded.second
+        }
         // A requester may die after another app has covered this dialog.
         resolved?.addResolutionListener(resolutionListener)
 
@@ -91,7 +103,7 @@ class PermissionDialogActivity : ComponentActivity() {
                 PermissionDialogCard(
                     state = PermissionDialogUiState(
                         packageName = packageNameValue,
-                        appLabel = label,
+                        appLabel = appLabel,
                         userId = userId,
                         phase = promptPhase,
                         icon = appIcon,
@@ -136,25 +148,6 @@ class PermissionDialogActivity : ComponentActivity() {
         }
     }
 
-    private fun loadRequesterIcon(targetUserId: Int, pkg: String): ImageBitmap? {
-        if (targetUserId != Process.myUid() / PER_USER_RANGE) return null
-        return try {
-            val drawable = packageManager.getApplicationIcon(pkg)
-            val sizePx = (48f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-            val oldBounds = drawable.copyBounds()
-            drawable.setBounds(0, 0, sizePx, sizePx)
-            drawable.draw(Canvas(bitmap))
-            drawable.setBounds(oldBounds)
-            bitmap.asImageBitmap()
-        } catch (ignored: PackageManager.NameNotFoundException) {
-            null
-        } catch (error: RuntimeException) {
-            Log.w(TAG, "Failed to load requester icon for $pkg", error)
-            null
-        }
-    }
-
     private fun syncFromRequest() {
         val current = request ?: return
         val snapshot = current.resolutionSnapshot()
@@ -187,42 +180,41 @@ class PermissionDialogActivity : ComponentActivity() {
         val allowFinal = decision.allowed
         val oneTimeFinal = decision.oneTime
 
-        val worker = Thread({
-            val ok = if (pid >= 0) {
-                NaruruBridge.dispatchPermissionConfirmationResult(
-                    uid,
-                    pid,
-                    requestCode,
-                    current.requestToken,
-                    allowFinal,
-                    oneTimeFinal,
-                )
-            } else {
-                val value = if (allowFinal) {
-                    NaruruBridge.WIRE_FLAG_ALLOWED
-                } else {
-                    NaruruBridge.WIRE_FLAG_DENIED
-                }
-                NaruruBridge.updateFlagsForUid(uid, NaruruBridge.WIRE_FLAG_MASK, value)
-            }
-            if (ok) {
-                if (current.completeResolution(attempt)) {
-                    val next = NaruruBridge.completeRequestAndGetNext(
-                        presentationId,
-                        presentationNonce,
-                    )
-                    if (next != null) surfaceNextRequest(next)
-                }
-            } else {
-                current.failResolution(attempt, "server transaction failed")
-            }
-        }, "perm-decide")
-
+        // Route through backendExecutor so grant decisions and snapshot refreshes remain serialized.
         try {
-            worker.start()
+            NaruruBridge.backendExecutor.execute {
+                val ok = if (pid >= 0) {
+                    NaruruBridge.dispatchPermissionConfirmationResult(
+                        uid,
+                        pid,
+                        requestCode,
+                        current.requestToken,
+                        allowFinal,
+                        oneTimeFinal,
+                    )
+                } else {
+                    val value = if (allowFinal) {
+                        NaruruBridge.WIRE_FLAG_ALLOWED
+                    } else {
+                        NaruruBridge.WIRE_FLAG_DENIED
+                    }
+                    NaruruBridge.updateFlagsForUid(uid, NaruruBridge.WIRE_FLAG_MASK, value)
+                }
+                if (ok) {
+                    if (current.completeResolution(attempt)) {
+                        val next = NaruruBridge.completeRequestAndGetNext(
+                            presentationId,
+                            presentationNonce,
+                        )
+                        if (next != null) surfaceNextRequest(next)
+                    }
+                } else {
+                    current.failResolution(attempt, "server transaction failed")
+                }
+            }
         } catch (error: RuntimeException) {
             current.failResolution(attempt, "decision worker failed")
-            Log.e(TAG, "Could not start permission decision worker", error)
+            Log.e(TAG, "Could not schedule permission decision worker", error)
         }
     }
 

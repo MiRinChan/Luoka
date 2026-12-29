@@ -153,6 +153,7 @@ export function buildStudioWebviewHtml(cspSource: string): string {
   .screen[data-theme="dark"][data-accent="slate"] { --m-primary: #B0BEC5; --m-on-primary: #1C313A; --m-primary-container: #262E33; --m-notify-bg: #1E2428; }
 
   .screen[data-scale="1.3"] { --m-scale: 1.3; }
+  .preview-content[inert] { opacity: 0.55; }
 
   .notify-toast {
     position: absolute;
@@ -558,9 +559,10 @@ export function buildStudioWebviewHtml(cspSource: string): string {
       case 'Card':
         return '<div class="w-card">' + node.children.map(renderWidget).join('') + '</div>';
       case 'CardHeader':
-        return '<div class="w-heading">' + icon(node.icon) + esc(node.title) + '</div>';
+        return '<h2 class="w-heading">' + icon(node.icon) + esc(node.title) + '</h2>';
       case 'StatusBanner':
-        return '<div class="w-status' + (node.isError ? ' error' : '') + '">' +
+        return '<div class="w-status' + (node.isError ? ' error' : '') + '"' +
+          (node.isError ? ' role="alert"' : ' role="status" aria-live="polite"') + '>' +
           (node.title ? '<strong>' + esc(node.title) + '</strong><br>' : '') + esc(node.text) + '</div>';
       case 'CodeBlock':
         return '<pre class="w-code">' + esc(node.text) + '</pre>';
@@ -584,7 +586,7 @@ export function buildStudioWebviewHtml(cspSource: string): string {
           '</div>';
       }
       case 'Section':
-        return '<div class="w-section">' + esc(node.title) + '</div>';
+        return '<h3 class="w-section">' + esc(node.title) + '</h3>';
       case 'Text':
         return '<div class="w-text ' + esc(node.style) + (node.mono ? ' mono' : '') + '">' + esc(node.text) + '</div>';
       case 'Switch': {
@@ -612,9 +614,10 @@ export function buildStudioWebviewHtml(cspSource: string): string {
         return '<a class="w-link" data-act="link" data-url="' + esc(node.url) + '"><span>' + esc(node.label) + '</span><span>↗</span></a>';
       case 'Input': {
         const draft = Object.prototype.hasOwnProperty.call(state.inputDrafts, node.id) ? state.inputDrafts[node.id] : node.value;
+        const inputId = 'w-input-' + esc(node.id);
         return '<div class="w-input-group">' +
-          '<label class="w-input-label">' + esc(node.label) + '</label>' +
-          '<textarea class="w-input" rows="1" maxlength="4096" aria-label="' + esc(node.label) + '" data-act="input" data-id="' + esc(node.id) + '" placeholder="' + esc(node.placeholder) + '"' + (!running ? ' disabled' : '') + '>' + esc(draft) + '</textarea>' +
+          '<label class="w-input-label" for="' + inputId + '">' + esc(node.label) + '</label>' +
+          '<textarea id="' + inputId + '" class="w-input" rows="1" maxlength="4096" data-act="input" data-id="' + esc(node.id) + '" placeholder="' + esc(node.placeholder) + '"' + (!running ? ' disabled' : '') + '>' + esc(draft) + '</textarea>' +
           (node.submitLabel ? '<button class="w-btn" data-act="submit" data-id="' + esc(node.id) + '"' + (!running ? ' disabled' : '') + '>' + esc(node.submitLabel) + '</button>' : '') +
           '</div>';
       }
@@ -650,8 +653,9 @@ export function buildStudioWebviewHtml(cspSource: string): string {
     if (!state.runnerAvailable) {
       root.innerHTML =
         '<div class="empty-box">' +
-        '<div class="diag error">Native PocketPy runner not built yet. Run <code>bash tools/luoka-script/scripts/build.sh</code>.</div>' +
-        '<button class="btn primary" id="btn-retry-runner">Retry</button></div>';
+        '<div class="diag error" role="alert">' + esc(t('尚未构建原生 PocketPy 运行器，请先运行 ', 'Native PocketPy runner not built yet. Run ')) +
+        '<code>bash tools/luoka-script/scripts/build.sh</code>.</div>' +
+        '<button class="btn primary" id="btn-retry-runner">' + esc(t('重试', 'Retry')) + '</button></div>';
       document.getElementById('btn-retry-runner').onclick = () => post('reloadUi');
       return;
     }
@@ -660,10 +664,10 @@ export function buildStudioWebviewHtml(cspSource: string): string {
     const manifest = state.inspection.manifest;
     let bodyHtml = '';
     if (!ui || ui.loading) {
-      bodyHtml = '<div class="w-text caption">' + esc(t('正在启动 PocketPy 脚本…', 'Starting PocketPy script…')) + '</div>';
+      bodyHtml = '<div class="w-text caption" role="status" aria-live="polite">' + esc(t('正在启动 PocketPy 脚本…', 'Starting PocketPy script…')) + '</div>';
     } else if (ui.error) {
       bodyHtml =
-        '<div class="w-error-banner">' + esc(ui.error) + '</div>' +
+        '<div class="w-error-banner" role="alert">' + esc(ui.error) + '</div>' +
         '<button class="w-btn primary" data-act="retry">' + esc(t('重试', 'Retry')) + '</button>';
     } else if (ui.hasCustomUi && !ui.running) {
       bodyHtml = '<button class="w-btn primary" data-act="retry">' + esc(t('重新运行', 'Restart preview')) + '</button>';
@@ -671,28 +675,40 @@ export function buildStudioWebviewHtml(cspSource: string): string {
       bodyHtml = ui.nodes.map(renderWidget).join('');
     } else {
       bodyHtml =
-        '<div class="w-text title">' + esc(t('此脚本没有界面', 'This script has no UI')) + '</div>' +
+        '<h2 class="w-text title">' + esc(t('此脚本没有界面', 'This script has no UI')) + '</h2>' +
         '<button class="w-btn primary" data-act="run-start">' + esc(t('运行 on_start', 'Run on_start')) + '</button>' +
         '<button class="w-btn" data-act="goto-logs">' + esc(t('查看日志', 'Show logs')) + '</button>';
     }
 
+    const allowedAccents = ['blue', 'teal', 'violet', 'slate'];
+    const safeAccent = allowedAccents.includes(state.accent) ? state.accent : 'blue';
+    const safeAccentLabel = esc(safeAccent[0].toUpperCase() + safeAccent.slice(1));
+    const themeLabel = esc(state.theme === 'light' ? t('浅色', 'Light') : t('深色', 'Dark'));
+    const switchThemeLabel = esc(t('切换主题', 'Switch theme'));
+    const accentLabel = esc(t('强调色', 'Accent color'));
+    const fontScaleLabel = esc(t('字体缩放', 'Font scale'));
+    const langLabel = esc(t('切换语言并重启', 'Switch language and restart'));
+    const closeUiLabel = esc(t('关闭界面', 'Close UI'));
+    const logsLabel = esc(t('日志', 'Logs'));
+    const detailsLabel = esc(t('详情', 'Details'));
+
     root.innerHTML =
-      '<div class="preview-toolbar" role="group" aria-label="Preview settings">' +
-      '<button class="tool" id="ctl-theme" title="Switch theme" aria-label="Switch theme">' + icon('theme') + '<span class="wide">' + (state.theme === 'light' ? 'Light' : 'Dark') + '</span></button>' +
-      '<button class="tool" id="ctl-accent" aria-label="Accent color" title="Accent color: ' + state.accent + '"><span class="tone ' + state.accent + '"></span><span class="wide">' + state.accent[0].toUpperCase() + state.accent.slice(1) + '</span></button>' +
-      '<button class="tool" id="ctl-scale" title="Font scale" aria-label="Font scale">' + icon('type') + (state.scale === '1.0' ? '100%' : '130%') + '</button>' +
-      '<button class="tool" id="ctl-locale" title="Switch language and restart" aria-label="Language">' + icon('language') + (state.locale === 'zh' ? '中文' : 'EN') + '</button></div>' +
-      (state.previewError ? '<button class="preview-error" id="error-logs" aria-live="polite" title="' + esc(state.previewError) + '">' +
+      '<div class="preview-toolbar" role="group" aria-label="' + esc(t('预览设置', 'Preview settings')) + '">' +
+      '<button class="tool" id="ctl-theme" title="' + switchThemeLabel + '" aria-label="' + switchThemeLabel + '">' + icon('theme') + '<span class="wide">' + themeLabel + '</span></button>' +
+      '<button class="tool" id="ctl-accent" aria-label="' + accentLabel + '" title="' + accentLabel + ': ' + esc(safeAccent) + '"><span class="tone ' + esc(safeAccent) + '"></span><span class="wide">' + safeAccentLabel + '</span></button>' +
+      '<button class="tool" id="ctl-scale" title="' + fontScaleLabel + '" aria-label="' + fontScaleLabel + '">' + icon('type') + (state.scale === '1.0' ? '100%' : '130%') + '</button>' +
+      '<button class="tool" id="ctl-locale" title="' + langLabel + '" aria-label="' + langLabel + '">' + icon('language') + (state.locale === 'zh' ? '中文' : 'EN') + '</button></div>' +
+      (state.previewError ? '<button class="preview-error" id="error-logs" role="alert" title="' + esc(state.previewError) + '">' +
         esc(t('上次预览 · 查看日志', 'Last preview · Show logs')) + ' — ' + esc(state.previewError.trim().split('\\n').pop()) + '</button>' : '') +
-      '<div class="screen" data-theme="' + esc(state.theme) + '" data-accent="' + esc(state.accent) + '" data-scale="' + esc(state.scale) + '">' +
-      '<div class="notify-toast" id="preview-toast"></div>' +
-      '<div class="app-bar">' +
-      '<button class="m-icon-btn" data-act="back" title="Close UI" aria-label="Close UI">' + icon('back') + '</button>' +
-      '<div class="app-bar-title">' + esc(ui?.title || manifest.name) + '</div>' +
-      '<button class="m-icon-btn" data-act="goto-logs" title="Logs" aria-label="Logs">' + icon('terminal') + '</button>' +
-      '<button class="m-icon-btn" data-act="goto-pkg" title="Details" aria-label="Details">' + icon('info') + '</button>' +
-      '</div>' +
-      '<div class="preview-content" tabindex="0">' + bodyHtml + '</div>' +
+      '<div class="screen" data-theme="' + esc(state.theme) + '" data-accent="' + esc(safeAccent) + '" data-scale="' + esc(state.scale) + '">' +
+      '<div class="notify-toast" id="preview-toast" role="status" aria-live="polite" tabindex="0"></div>' +
+      '<header class="app-bar">' +
+      '<button class="m-icon-btn" data-act="back" title="' + closeUiLabel + '" aria-label="' + closeUiLabel + '">' + icon('back') + '</button>' +
+      '<h1 class="app-bar-title">' + esc(ui?.title || manifest.name) + '</h1>' +
+      '<button class="m-icon-btn" data-act="goto-logs" title="' + logsLabel + '" aria-label="' + logsLabel + '">' + icon('terminal') + '</button>' +
+      '<button class="m-icon-btn" data-act="goto-pkg" title="' + detailsLabel + '" aria-label="' + detailsLabel + '">' + icon('info') + '</button>' +
+      '</header>' +
+      '<main class="preview-content" tabindex="0">' + bodyHtml + '</main>' +
       '</div>';
 
     if (state.previewError) {
@@ -719,13 +735,22 @@ export function buildStudioWebviewHtml(cspSource: string): string {
     });
 
     const toastEl = document.getElementById('preview-toast');
-    if (toastEl) toastEl.onclick = () => { state.notifyToast = null; renderToast(); post('reloadUi'); };
+    if (toastEl) {
+      toastEl.onclick = () => { state.notifyToast = null; renderToast(); post('reloadUi'); };
+      toastEl.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toastEl.click(); }
+      };
+    }
 
     root.querySelectorAll('div[data-act], a[data-act]').forEach(el => {
-      if (el.classList.contains('disabled')) return;
-      el.tabIndex = 0;
-      el.setAttribute('role', el.dataset.act === 'switch' ? 'switch' : el.dataset.act === 'link' ? 'link' : 'button');
+      const role = el.dataset.act === 'switch' ? 'switch' : el.dataset.act === 'link' ? 'link' : 'button';
+      el.setAttribute('role', role);
       if (el.dataset.act === 'switch') el.setAttribute('aria-checked', String(el.dataset.val === '1'));
+      if (el.classList.contains('disabled')) {
+        el.setAttribute('aria-disabled', 'true');
+        return;
+      }
+      el.tabIndex = 0;
       el.onkeydown = e => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); }
       };
@@ -768,8 +793,12 @@ export function buildStudioWebviewHtml(cspSource: string): string {
   }
 
   function render() {
+    document.documentElement.lang = state.locale === 'zh' ? 'zh-CN' : 'en';
     const root = document.getElementById('view-root');
     const focused = document.activeElement;
+    const focusById = focused && focused.id ? focused.id : null;
+    const focusAct = focused?.dataset?.act || null;
+    const focusDataId = focused?.dataset?.id || null;
     const field = focused?.matches('.w-input') ? focused.dataset.id : null;
     const start = field ? focused.selectionStart : null;
     const end = field ? focused.selectionEnd : null;
@@ -779,6 +808,10 @@ export function buildStudioWebviewHtml(cspSource: string): string {
       const input = root.querySelector('.w-input[data-id="' + CSS.escape(field) + '"]');
       input?.focus({ preventScroll: true });
       input?.setSelectionRange(start, end);
+    } else if (focusById) {
+      document.getElementById(focusById)?.focus({ preventScroll: true });
+    } else if (focusAct && focusDataId) {
+      root.querySelector('[data-act="' + CSS.escape(focusAct) + '"][data-id="' + CSS.escape(focusDataId) + '"]')?.focus({ preventScroll: true });
     }
     const content = root.querySelector('.preview-content');
     if (content) content.scrollTop = scroll;

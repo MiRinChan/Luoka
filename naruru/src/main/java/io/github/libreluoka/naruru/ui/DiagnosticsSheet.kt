@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.libreluoka.naruru.R
@@ -191,8 +194,12 @@ internal fun ServiceLogView(
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 LevelMenu(filterLevel) { filterLevel = it }
-                Row(Modifier.clickable { onOpenFullLogs?.invoke() }.heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { onOpenFullLogs?.invoke() }
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     val tint = MaterialTheme.colorScheme.onSurfaceVariant
                     Text(stringResource(R.string.logs_title), style = MaterialTheme.typography.labelLarge, color = tint)
                     Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = tint)
@@ -204,7 +211,7 @@ internal fun ServiceLogView(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back))
                 }
                 Text(stringResource(R.string.logs_title),
-                    Modifier.weight(1f),
+                    Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge)
                 IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                     Icon(Icons.Rounded.Search, stringResource(R.string.logs_search))
@@ -256,7 +263,13 @@ internal fun ServiceLogView(
                     state = list,
                     contentPadding = PaddingValues(bottom = listBottomPadding),
                 ) {
-                    items(groups) { group ->
+                    items(
+                        groups,
+                        key = { group ->
+                            val e = visible[group.first]
+                            "${e.timestampMs ?: 0}:${group.first}:${e.source}:${e.message.hashCode()}"
+                        },
+                    ) { group ->
                         val first = group.first
                         val count = group.end - first
                         val entry = visible[first]
@@ -270,10 +283,19 @@ internal fun ServiceLogView(
                             highlightNotifyBackground = !isHomeNotifyOnly,
                         )
                         if (count > 1) {
+                            val label = stringResource(
+                                if (expanded) R.string.logs_collapse else R.string.logs_repeated,
+                                count,
+                            )
+                            val expansion = stringResource(if (expanded) R.string.expanded else R.string.collapsed)
                             Text(
-                                stringResource(if (expanded) R.string.logs_collapse else R.string.logs_repeated, count),
-                                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
-                                    .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                                label,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { expanded = !expanded }
+                                    .semantics { stateDescription = expansion }
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.labelLarge,
                             )
@@ -308,9 +330,16 @@ private val LogFilterLevel.label: Int
 @Composable
 private fun LevelMenu(level: LogFilterLevel, select: (LogFilterLevel) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val expansion = stringResource(if (expanded) R.string.expanded else R.string.collapsed)
     Box {
-        Row(Modifier.clickable { expanded = true }.heightIn(min = 48.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .clickable(role = androidx.compose.ui.semantics.Role.DropdownList) { expanded = true }
+                .semantics { stateDescription = expansion }
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(stringResource(level.label), style = MaterialTheme.typography.titleSmall)
             Icon(Icons.Rounded.KeyboardArrowDown, null)
         }

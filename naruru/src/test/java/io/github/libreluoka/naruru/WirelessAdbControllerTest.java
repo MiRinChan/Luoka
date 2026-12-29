@@ -15,7 +15,6 @@ import java.security.GeneralSecurityException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -25,26 +24,14 @@ public class WirelessAdbControllerTest {
     private static final String EXISTING_GUID = "adb-existing-device-guid";
 
     @Test
-    public void inputEditsAreConsumedOnceAndCanClearAField() {
-        WirelessAdbController.setInputEdit(0, "127.0.0.1:37001");
-        String[] edit = WirelessAdbController.snapshot();
-        assertEquals("0", edit[5]);
-        assertEquals("127.0.0.1:37001", edit[6]);
-        assertEquals("", WirelessAdbController.snapshot()[5]);
-        WirelessAdbController.setInputEdit(2, "");
-        edit = WirelessAdbController.snapshot();
-        assertEquals("2", edit[5]);
-        assertEquals("", edit[6]);
-    }
-
-    @Test
-    public void invalidInputEditsDoNotReplacePendingText() {
-        WirelessAdbController.setInputEdit(1, "123456");
-        WirelessAdbController.setInputEdit(3, "invalid");
-        WirelessAdbController.setInputEdit(0, null);
-        String[] edit = WirelessAdbController.snapshot();
-        assertEquals("1", edit[5]);
-        assertEquals("123456", edit[6]);
+    public void isRpcOkChecksNestedShellExitCode() {
+        assertTrue(WirelessAdbController.isRpcOk("{\"ok\":true,\"result\":{\"exit_code\":0}}", true));
+        assertFalse(WirelessAdbController.isRpcOk("{\"ok\":true,\"result\":{\"exit_code\":1}}", true));
+        assertFalse(WirelessAdbController.isRpcOk("{\"ok\":true,\"result\":{}}", true));
+        assertFalse(WirelessAdbController.isRpcOk("{\"ok\":false,\"result\":{\"exit_code\":0}}", true));
+        assertFalse(WirelessAdbController.isRpcOk("not-json", true));
+        assertTrue(WirelessAdbController.isRpcOk("{\"ok\":true,\"result\":null}", false));
+        assertFalse(WirelessAdbController.isRpcOk("{\"ok\":false}", false));
     }
 
     @Test
@@ -72,6 +59,21 @@ public class WirelessAdbControllerTest {
     }
 
     @Test
+    public void pairingRequiredErrorSurfacesClearStatus() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.connectBehavior = (host, port, identity, command) -> {
+            throw new WirelessAdbConnection.AdbPairingRequiredException("pair again");
+        };
+        WirelessAdbController.Engine engine = fixture.newEngine();
+        engine.initialize();
+        engine.start("127.0.0.1:37001");
+
+        WirelessAdbController.WirelessSnapshot snap = engine.snapshot();
+        assertTrue(snap.status.contains("Pairing required"));
+        assertFalse(snap.busy);
+    }
+
+    @Test
     public void pairingTimeoutPreservesPersistedKeyMaterialAndGuid() throws Exception {
         Fixture fixture = new Fixture();
         fixture.pairBehavior = (host, port, code, identity) -> {
@@ -82,10 +84,10 @@ public class WirelessAdbControllerTest {
         engine.initialize();
         engine.pair("127.0.0.1:37111", "123456");
 
-        String[] snap = engine.snapshot();
-        assertTrue(snap[0].contains("Pairing failed: Pairing timed out"));
-        assertEquals("0", snap[4]);
-        assertEquals(EXISTING_GUID, snap[3]);
+        WirelessAdbController.WirelessSnapshot snap = engine.snapshot();
+        assertTrue(snap.status.contains("Pairing failed: Pairing timed out"));
+        assertFalse(snap.busy);
+        assertEquals(EXISTING_GUID, snap.pairedGuid);
         fixture.assertPersistedCredentialsUnchanged();
     }
 
@@ -107,7 +109,7 @@ public class WirelessAdbControllerTest {
             engine.initialize();
             CountDownLatch finished = new CountDownLatch(1);
             engine.observeNotifications(() -> {
-                if ("0".equals(engine.snapshot()[4])) finished.countDown();
+                if (!engine.snapshot().busy) finished.countDown();
             });
             engine.pair("127.0.0.1:37112", "654321");
             assertTrue(enteredPair.await(5, TimeUnit.SECONDS));
@@ -116,10 +118,10 @@ public class WirelessAdbControllerTest {
             releasePair.countDown();
             assertTrue(finished.await(5, TimeUnit.SECONDS));
 
-            String[] snap = engine.snapshot();
-            assertTrue(snap[0].contains("cancelled"));
-            assertEquals("0", snap[4]);
-            assertEquals(EXISTING_GUID, snap[3]);
+            WirelessAdbController.WirelessSnapshot snap = engine.snapshot();
+            assertTrue(snap.status.contains("cancelled"));
+            assertFalse(snap.busy);
+            assertEquals(EXISTING_GUID, snap.pairedGuid);
             fixture.assertPersistedCredentialsUnchanged();
         } finally {
             async.shutdownNow();
@@ -135,8 +137,8 @@ public class WirelessAdbControllerTest {
 
         engine.requestDiscovery();
 
-        String[] snap = engine.snapshot();
-        assertTrue(snap[0].contains("Enable notifications for pairing"));
+        WirelessAdbController.WirelessSnapshot snap = engine.snapshot();
+        assertTrue(snap.status.contains("Enable notifications for pairing"));
         assertFalse(fixture.pairingServiceStarted);
         assertEquals(0, fixture.pairCalls.get());
         fixture.assertPersistedCredentialsUnchanged();
@@ -152,29 +154,28 @@ public class WirelessAdbControllerTest {
             assertArrayEquals(fixture.initialKeyBytes, identity.privateKey.getEncoded());
             assertArrayEquals(fixture.initialCertBytes, identity.certificate.getEncoded());
             assertTrue(command.contains("--background --all"));
+            assertFalse(command.contains("start.sh"));
             return new WirelessAdbConnection.Result(0, "started", "");
         };
 
-        // Simulate prior process exit and fresh app launch after device reboot.
         WirelessAdbController.Engine engine = fixture.newEngine();
         engine.initialize();
         long epoch = engine.discovery.reset();
         long staleTicket = engine.discovery.found(epoch, EXISTING_GUID, false);
         engine.onServiceResolved(epoch, staleTicket, EXISTING_GUID, "127.0.0.1:37001", false);
 
-        engine.start(engine.snapshot()[2]);
-        assertTrue(engine.snapshot()[0].contains("Connection refused"));
-        assertEquals("0", engine.snapshot()[4]);
+        engine.start(engine.snapshot().connectEndpoint);
+        assertTrue(engine.snapshot().status.contains("Connection refused"));
+        assertFalse(engine.snapshot().busy);
 
-        // NSD reports old port lost and rediscovers the new connect port for the paired GUID.
         engine.onServiceLost(epoch, EXISTING_GUID, false);
         long freshTicket = engine.discovery.found(epoch, EXISTING_GUID, false);
         engine.onServiceResolved(epoch, freshTicket, EXISTING_GUID, "127.0.0.1:42999", false);
-        assertEquals("127.0.0.1:42999", engine.snapshot()[2]);
+        assertEquals("127.0.0.1:42999", engine.snapshot().connectEndpoint);
 
-        engine.start(engine.snapshot()[2]);
-        assertTrue(engine.snapshot()[0].contains("Wireless start command completed successfully"));
-        assertEquals("0", engine.snapshot()[4]);
+        engine.start(engine.snapshot().connectEndpoint);
+        assertTrue(engine.snapshot().status.contains("Wireless start command completed successfully"));
+        assertFalse(engine.snapshot().busy);
         fixture.assertPersistedCredentialsUnchanged();
     }
 
@@ -190,12 +191,11 @@ public class WirelessAdbControllerTest {
         firstEngine.initialize();
         firstEngine.pair("127.0.0.1:37113", "111222");
 
-        assertTrue(firstEngine.snapshot()[0].contains("SPAKE2 verification failed"));
-        assertEquals("0", firstEngine.snapshot()[4]);
-        assertEquals(EXISTING_GUID, firstEngine.snapshot()[3]);
+        assertTrue(firstEngine.snapshot().status.contains("SPAKE2 verification failed"));
+        assertFalse(firstEngine.snapshot().busy);
+        assertEquals(EXISTING_GUID, firstEngine.snapshot().pairedGuid);
         fixture.assertPersistedCredentialsUnchanged();
 
-        // Simulate background process kill during pairing and restart on a brand-new Engine.
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch neverCommitted = new CountDownLatch(1);
         fixture.pairBehavior = (host, port, code, identity) -> {
@@ -204,7 +204,6 @@ public class WirelessAdbControllerTest {
             return "adb-uncommitted";
         };
         ExecutorService killedWorker = Executors.newSingleThreadExecutor();
-        Future<?> pending = null;
         try {
             WirelessAdbController.Engine dyingEngine =
                     new WirelessAdbController.Engine(fixture, killedWorker);
@@ -219,8 +218,8 @@ public class WirelessAdbControllerTest {
 
         WirelessAdbController.Engine restartedEngine = fixture.newEngine();
         restartedEngine.initialize();
-        assertEquals("0", restartedEngine.snapshot()[4]);
-        assertEquals(EXISTING_GUID, restartedEngine.snapshot()[3]);
+        assertFalse(restartedEngine.snapshot().busy);
+        assertEquals(EXISTING_GUID, restartedEngine.snapshot().pairedGuid);
         fixture.assertPersistedCredentialsUnchanged();
     }
 
@@ -238,7 +237,7 @@ public class WirelessAdbControllerTest {
     private static final class Fixture implements WirelessAdbController.Host {
         final File tempDir;
         final File keyDir;
-        final File startScript;
+        final File starter;
         final File keyFile;
         final File certFile;
         final byte[] initialKeyBytes;
@@ -259,8 +258,8 @@ public class WirelessAdbControllerTest {
             certFile = new File(keyDir, "wireless-adb-cert.der");
             initialKeyBytes = Files.readAllBytes(keyFile.toPath());
             initialCertBytes = Files.readAllBytes(certFile.toPath());
-            startScript = new File(tempDir, "start.sh");
-            Files.write(startScript.toPath(), "#!/bin/sh\nexit 0\n".getBytes(StandardCharsets.UTF_8));
+            starter = new File(tempDir, "libluoka_starter.so");
+            Files.write(starter.toPath(), "ELF".getBytes(StandardCharsets.UTF_8));
         }
 
         WirelessAdbController.Engine newEngine() {
@@ -290,8 +289,8 @@ public class WirelessAdbControllerTest {
         }
 
         @Override
-        public File startScriptFile() {
-            return startScript;
+        public File starterFile() {
+            return starter;
         }
 
         @Override
@@ -318,8 +317,6 @@ public class WirelessAdbControllerTest {
         }
 
         @Override
-        public void logError(String message, Throwable error) {
-            // Avoid android.util.Log in pure JVM unit tests.
-        }
+        public void logError(String message, Throwable error) {}
     }
 }

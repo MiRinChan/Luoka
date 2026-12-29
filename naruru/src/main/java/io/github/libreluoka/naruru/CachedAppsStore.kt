@@ -26,9 +26,12 @@ internal data class PendingOfflineGrant(
 internal class CachedAppsStore(rootDir: File) {
     private val cacheFile = File(rootDir, "cached_apps.json")
     private val pendingFile = File(rootDir, "pending_offline_grants.json")
+    private var cachedRows: List<AuthorizedAppItem>? = null
+    private var cachedPending: List<PendingOfflineGrant>? = null
 
     @Synchronized
     fun load(): List<AuthorizedAppItem> {
+        cachedRows?.let { return it }
         val pendingByKey = loadPending().associateBy { it.key }
         val rows = cacheFile.readJsonOrNull { raw ->
             (raw as List<*>).mapNotNull { entry ->
@@ -62,7 +65,9 @@ internal class CachedAppsStore(rootDir: File) {
                 )
             }
         }.orEmpty()
-        return sortApps(rows)
+        val sorted = sortApps(rows)
+        cachedRows = sorted
+        return sorted
     }
 
     @Synchronized
@@ -81,27 +86,33 @@ internal class CachedAppsStore(rootDir: File) {
                 "grant" to app.grant.name,
             )
         })
+        cachedRows = null
     }
 
     @Synchronized
-    fun loadPending(): List<PendingOfflineGrant> = pendingFile.readJsonOrNull { raw ->
-        (raw as List<*>).mapNotNull { entry ->
-            val map = entry as? Map<*, *> ?: return@mapNotNull null
-            val key = (map["key"] as? String).orEmpty()
-            val packageName = (map["packageName"] as? String).orEmpty()
-            val grant = parseGrant(map["grant"] as? String) ?: return@mapNotNull null
-            if (key.isBlank() || packageName.isBlank()) return@mapNotNull null
-            PendingOfflineGrant(
-                key = key,
-                userId = (map["userId"] as? Number)?.toInt() ?: -1,
-                uid = (map["uid"] as? Number)?.toInt() ?: -1,
-                packageName = packageName,
-                signingDigest = (map["signingDigest"] as? String).orEmpty(),
-                rawMode = (map["rawMode"] as? Number)?.toInt() ?: -1,
-                grant = grant,
-            )
-        }
-    }.orEmpty()
+    fun loadPending(): List<PendingOfflineGrant> {
+        cachedPending?.let { return it }
+        val loaded = pendingFile.readJsonOrNull { raw ->
+            (raw as List<*>).mapNotNull { entry ->
+                val map = entry as? Map<*, *> ?: return@mapNotNull null
+                val key = (map["key"] as? String).orEmpty()
+                val packageName = (map["packageName"] as? String).orEmpty()
+                val grant = parseGrant(map["grant"] as? String) ?: return@mapNotNull null
+                if (key.isBlank() || packageName.isBlank()) return@mapNotNull null
+                PendingOfflineGrant(
+                    key = key,
+                    userId = (map["userId"] as? Number)?.toInt() ?: -1,
+                    uid = (map["uid"] as? Number)?.toInt() ?: -1,
+                    packageName = packageName,
+                    signingDigest = (map["signingDigest"] as? String).orEmpty(),
+                    rawMode = (map["rawMode"] as? Number)?.toInt() ?: -1,
+                    grant = grant,
+                )
+            }
+        }.orEmpty()
+        cachedPending = loaded
+        return loaded
+    }
 
     @Synchronized
     fun recordOfflineEdit(app: AuthorizedAppItem, target: GrantState): List<AuthorizedAppItem> {
@@ -139,8 +150,10 @@ internal class CachedAppsStore(rootDir: File) {
     }
 
     private fun savePending(items: List<PendingOfflineGrant>) {
+        cachedPending = items
+        cachedRows = null
         if (items.isEmpty()) {
-            check(!pendingFile.exists() || pendingFile.delete())
+            check(pendingFile.delete() || !pendingFile.exists())
             return
         }
         pendingFile.saveJson(items.map { item ->

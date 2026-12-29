@@ -70,12 +70,17 @@ final class RemoteProcessBinder extends Binder implements OwnedChildController.C
         }
     }
 
+    private static final int MAX_CONCURRENT_WAIT_CALLS = 8;
+    private static final java.util.concurrent.Semaphore WAIT_PERMITS =
+            new java.util.concurrent.Semaphore(MAX_CONCURRENT_WAIT_CALLS);
+
     private void closeConstructionState() {
-        closeQuietly(stdinWritePfd);
-        stdinWritePfd = null;
+        closeQuietly(takeStdinDescriptor());
         closeQuietly(stdinPipeInput);
         closeQuietly(processStdin);
         awaitThread(stdinPump);
+        closeQuietly(stdoutPipe);
+        closeQuietly(stderrPipe);
     }
 
     int getChildPid() {
@@ -129,6 +134,13 @@ final class RemoteProcessBinder extends Binder implements OwnedChildController.C
         }
         if (code == RP_WAIT_FOR) {
             data.enforceInterface(RP_DESCRIPTOR);
+            if (!WAIT_PERMITS.tryAcquire()) {
+                if (reply != null) {
+                    reply.writeException(new IllegalStateException(
+                            "too many concurrent remote process waitFor calls"));
+                }
+                return true;
+            }
             try {
                 int exitCode = process.waitFor();
                 finishProcess();
@@ -140,6 +152,8 @@ final class RemoteProcessBinder extends Binder implements OwnedChildController.C
                 Thread.currentThread().interrupt();
                 if (reply == null) throw new IllegalStateException("waitFor interrupted", error);
                 reply.writeException(new IllegalStateException("waitFor interrupted", error));
+            } finally {
+                WAIT_PERMITS.release();
             }
             return true;
         }
@@ -167,7 +181,7 @@ final class RemoteProcessBinder extends Binder implements OwnedChildController.C
             data.enforceInterface(RP_DESCRIPTOR);
             if (reply != null) {
                 reply.writeNoException();
-                reply.writeInt(process.isAlive() ? 1 : 0);
+                reply.writeInt(ProcessCompat.isAlive(process) ? 1 : 0);
             }
             return true;
         }
@@ -175,9 +189,16 @@ final class RemoteProcessBinder extends Binder implements OwnedChildController.C
             data.enforceInterface(RP_DESCRIPTOR);
             long timeout = data.readLong();
             String unitName = data.readString();
+            if (!WAIT_PERMITS.tryAcquire()) {
+                if (reply != null) {
+                    reply.writeException(new IllegalStateException(
+                            "too many concurrent remote process waitFor calls"));
+                }
+                return true;
+            }
             try {
                 TimeUnit unit = TimeUnit.valueOf(unitName);
-                boolean exited = process.waitFor(timeout, unit);
+                boolean exited = ProcessCompat.waitFor(process, timeout, unit);
                 if (exited) finishProcess();
                 if (reply != null) {
                     reply.writeNoException();
@@ -192,6 +213,8 @@ final class RemoteProcessBinder extends Binder implements OwnedChildController.C
             } catch (IllegalArgumentException | NullPointerException error) {
                 if (reply == null) throw error;
                 reply.writeException(error);
+            } finally {
+                WAIT_PERMITS.release();
             }
             return true;
         }
@@ -230,8 +253,7 @@ final class RemoteProcessBinder extends Binder implements OwnedChildController.C
 
     private void finishProcess() {
         if (!processFinished.compareAndSet(false, true)) return;
-        closeQuietly(stdinWritePfd);
-        stdinWritePfd = null;
+        closeQuietly(takeStdinDescriptor());
         closeQuietly(stdinPipeInput);
         closeQuietly(processStdin);
         awaitThread(stdinPump);
@@ -245,13 +267,17 @@ final class RemoteProcessBinder extends Binder implements OwnedChildController.C
     }
 
     @Override
+    public void signalTerminate() {
+        processGroup.process().destroy();
+    }
+
+    @Override
     public void cleanup(boolean terminate) {
         if (!endpointCleaned.compareAndSet(false, true)) return;
         // Forced teardown intentionally closes the underlying ProcessGroup streams so
         // stdout/stderr pump threads abort promptly on revoke or explicit destroy.
         if (terminate) processGroup.terminate();
-        closeQuietly(stdinWritePfd);
-        stdinWritePfd = null;
+        closeQuietly(takeStdinDescriptor());
         closeQuietly(stdinPipeInput);
         closeQuietly(processStdin);
         awaitThread(stdinPump);

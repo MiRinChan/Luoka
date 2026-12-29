@@ -1,13 +1,12 @@
 package io.github.libreluoka.naruru
 
 import android.Manifest
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 
 internal object ScriptNotifications {
     const val EXTRA_OPEN_SCRIPT_ID = "io.github.libreluoka.naruru.OPEN_SCRIPT_ID"
@@ -32,23 +31,30 @@ internal object ScriptNotifications {
 
     fun ensureChannel(context: Context) {
         val name = context.getString(R.string.script_notification_channel_name)
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(CHANNEL, name, NotificationManager.IMPORTANCE_DEFAULT),
+        ApiCompat.ensureNotificationChannel(
+            context.getSystemService(NotificationManager::class.java),
+            CHANNEL,
+            name,
+            NotificationManager.IMPORTANCE_DEFAULT,
         )
     }
 
     fun post(context: Context, scriptId: String, scriptName: String, message: String) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (ApiCompat.supportsPostNotificationsPermission(Build.VERSION.SDK_INT)) {
+            if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        } else if (!SystemEnvironment.areNotificationsEnabled(context)) {
+            return
+        }
         ensureChannel(context)
         val intent = Intent(context, NaruruActivity::class.java)
-            .setIdentifier(scriptId)
+            .also { ApiCompat.setIntentIdentifierCompat(it, scriptId) }
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(EXTRA_OPEN_SCRIPT_ID, scriptId)
             .putExtra(TOKEN, token(context))
         val target = PendingIntent.getActivity(
             context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = Notification.Builder(context, CHANNEL)
+        val notification = ApiCompat.newNotificationBuilder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(scriptName)
             .setContentText(message)

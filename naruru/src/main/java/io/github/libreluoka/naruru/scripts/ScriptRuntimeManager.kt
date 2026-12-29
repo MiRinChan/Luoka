@@ -37,6 +37,8 @@ class ScriptRuntimeManager(
     private var connected = false
     private var startup: Delivery? = null
     private var boot: Delivery? = null
+    private var activeUi: UiSession? = null
+    private val sessions = mutableSetOf<UiSession>()
 
     private open class Invocation {
         val cancelled = AtomicBoolean()
@@ -82,9 +84,11 @@ class ScriptRuntimeManager(
     private class Hook(val script: InstalledScript, val name: String, val delivery: Delivery?) : Invocation()
 
     init {
-        event { awaitReady() }
-        for (id in repository.pendingDeletions()) {
-            runCatching { repository.completeDeletion(id, storage, logs) }.onFailure { error(null, it) }
+        event {
+            awaitReady()
+            for (id in repository.pendingDeletions()) {
+                runCatching { repository.completeDeletion(id, storage, logs) }.onFailure { error(null, it) }
+            }
         }
     }
 
@@ -171,9 +175,6 @@ class ScriptRuntimeManager(
         }
     }
 
-    private var activeUi: UiSession? = null
-    private val sessions = mutableSetOf<UiSession>()
-
     private class UiSession(val id: String, val publish: (ScriptUiSessionState) -> Unit) : Invocation() {
         val closing = AtomicBoolean()
         private val queue = LinkedBlockingDeque<Map<String, Any?>>(64)
@@ -252,7 +253,15 @@ class ScriptRuntimeManager(
         if (scriptId != null && scriptId != ui.id) return
         activeUi = null
         ui.beginClose()
-        deadlines.schedule({ ui.cancel() }, 2, TimeUnit.SECONDS)
+        if (deadlines.isShutdown) {
+            ui.cancel()
+            return
+        }
+        try {
+            deadlines.schedule({ ui.cancel() }, 2, TimeUnit.SECONDS)
+        } catch (_: RejectedExecutionException) {
+            ui.cancel()
+        }
     }
 
     @Synchronized private fun cancelSessions(id: String) {
@@ -408,7 +417,8 @@ class ScriptRuntimeManager(
         task.connection = connection
         try {
             check(!task.cancelled.get())
-            val timeout = (args["timeout_ms"] as? Long ?: 10000L).coerceIn(1, 30000).toInt()
+            val timeout = (ScriptJson.numberValue(args["timeout_ms"])?.toLong() ?: 10000L)
+                .coerceIn(1, 30000).toInt()
             connection.connectTimeout = timeout
             connection.readTimeout = timeout
             connection.requestMethod = args["method"] as String
@@ -419,8 +429,10 @@ class ScriptRuntimeManager(
             }
             val status = connection.responseCode
             val input = if (status >= 400) connection.errorStream else connection.inputStream
-            val bytes = input?.use { it.readNBytes(262145) } ?: byteArrayOf()
-            require(bytes.size <= 262144) { "HTTP body exceeds 256 KiB" }
+            val bytes = input?.use {
+                ScriptPackageValidator.readBounded(it, 262144)
+                    ?: throw IllegalArgumentException("HTTP body exceeds 256 KiB")
+            } ?: byteArrayOf()
             val headers = connection.headerFields.filterKeys { it != null }.mapValues { it.value.joinToString(", ") }
             return mapOf("status" to status, "headers" to headers, "body" to bytes.decodeToString())
         } finally {
@@ -432,7 +444,7 @@ class ScriptRuntimeManager(
     override fun close() {
         closeUiSession()
         uiWorker.shutdown()
-        deadlines.shutdown()
+        deadlines.shutdownNow()
         event {
             stopAll()
             workers.shutdownNow()
@@ -440,5 +452,6 @@ class ScriptRuntimeManager(
         }
         events.shutdown()
         events.awaitTermination(5, TimeUnit.SECONDS)
+        logs.close()
     }
 }

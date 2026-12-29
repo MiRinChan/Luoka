@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.libreluoka.naruru.ApiCompat
 import io.github.libreluoka.naruru.PermissionTouchGuard
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -125,6 +126,14 @@ fun NaruruApp(
                 override fun deleteScript(scriptId: String) {
                     deleteId = scriptId
                 }
+
+                override fun openStartupDetails() {
+                    route = NavRoute.StartupDetails
+                }
+
+                override fun openAdbTcpDetails() {
+                    route = NavRoute.AdbTcpDetails
+                }
             }
         }
         val pager = rememberPagerState(initialPage = if (initialRoute == NavRoute.Apps) 1 else 0) { 2 }
@@ -150,7 +159,11 @@ fun NaruruApp(
         }
         val goHome: () -> Unit = {
             if (route == NavRoute.ScriptUi) actions.closeScriptUi()
-            if (route == NavRoute.Home) showPage(0) else route = NavRoute.Home
+            when {
+                route == NavRoute.StartupDetails || route == NavRoute.AdbTcpDetails -> route = NavRoute.Settings
+                route == NavRoute.Home -> showPage(0)
+                else -> route = NavRoute.Home
+            }
         }
         var showWirelessDialog by rememberSaveable { mutableStateOf(false) }
         var method by rememberSaveable { mutableStateOf<StartMethod?>(null) }
@@ -222,9 +235,14 @@ fun NaruruApp(
                     is StartMethod -> target.title
                     NavRoute.ScriptDetail -> R.string.script_details
                     NavRoute.Settings -> R.string.settings_title
+                    NavRoute.StartupDetails -> R.string.settings_startup_details
+                    NavRoute.AdbTcpDetails -> R.string.settings_adb_tcp
                     else -> null
                 }
-                val useSettingsCanvas = target == NavRoute.ScriptDetail || target == NavRoute.Settings
+                val useSettingsCanvas = target == NavRoute.ScriptDetail ||
+                    target == NavRoute.Settings ||
+                    target == NavRoute.StartupDetails ||
+                    target == NavRoute.AdbTcpDetails
                 val scaffoldBg = if (useSettingsCanvas) settingsCanvasColor() else MaterialTheme.colorScheme.surface
                 val hasTopBar = title != null || target == NavRoute.ScriptUi
                 Scaffold(
@@ -260,7 +278,11 @@ fun NaruruApp(
                         is StartMethod -> StartGuide(
                             method = target, state = state, actions = actions, contentPadding = contentPadding,
                             onPair = {
-                                if (!state.wireless.notificationActive) actions.discoverWireless()
+                                if (state.settings.pairingMode == io.github.libreluoka.naruru.PairingMode.Notification &&
+                                    !state.wireless.notificationActive
+                                ) {
+                                    actions.discoverWireless()
+                                }
                                 showWirelessDialog = true
                             },
                         )
@@ -327,8 +349,18 @@ fun NaruruApp(
                         }
                         NavRoute.Settings -> SettingsScreen(
                             state = state,
-                            actions = actions,
+                            actions = scriptActions,
                             onRequestStopServer = { clearFiles = it; showStopDialog = true },
+                            contentPadding = contentPadding,
+                        )
+                        NavRoute.StartupDetails -> StartupDetailsScreen(
+                            state = state,
+                            actions = scriptActions,
+                            contentPadding = contentPadding,
+                        )
+                        NavRoute.AdbTcpDetails -> AdbTcpDetailsScreen(
+                            state = state,
+                            actions = scriptActions,
                             contentPadding = contentPadding,
                         )
                     }
@@ -353,6 +385,7 @@ fun NaruruApp(
                     state = state.wireless,
                     server = state.server,
                     actions = actions,
+                    pairingMode = state.settings.pairingMode,
                     onDismiss = { showWirelessDialog = false },
                 )
             }
@@ -466,9 +499,9 @@ private fun ScriptImportDialog(pending: PendingScriptImport, actions: NaruruActi
         onDismissRequest = actions::cancelScriptImport,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        val window = (LocalView.current.parent as DialogWindowProvider).window
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return@Dialog
         DisposableEffect(window) {
-            window.setHideOverlayWindows(true)
+            ApiCompat.setHideOverlayWindows(window, true)
             window.setDimAmount(0.32f)
             val original = window.callback
             val guard = PermissionTouchGuard()

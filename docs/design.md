@@ -102,12 +102,12 @@
 - 设置隐藏外观和关于分组，采用Android 16/17风格分段卡片（同组选项以2dp间距排布，外侧大圆角、内侧6dp小圆角，浅色下背景为`surfaceContainer`、卡片为`surfaceContainerLowest`）与带对勾/叉号图标的M3E开关。主题、配色和语言跟随系统，单独设置应用语言使用Android系统设置。普通停止保留部署文件。“清理并停止”需单独确认，只清理启动脚本部署的DEX、JNI库和启动器，保留授权、配对和日志。
 
 交互实现见[NaruruApp.kt](../naruru/src/main/java/io/github/libreluoka/naruru/ui/NaruruApp.kt)和[HomeScreen.kt](../naruru/src/main/java/io/github/libreluoka/naruru/ui/HomeScreen.kt)。
-交互实现见[NaruruApp.kt](../naruru/src/main/java/io/github/libreluoka/naruru/ui/NaruruApp.kt)和[HomeScreen.kt](../naruru/src/main/java/io/github/libreluoka/naruru/ui/HomeScreen.kt)。
 
 ### 无线调试配对
 
 - 首次点按“配对”后，先确认通知和本地网络权限，再引导用户到开发者选项中开启无线调试。通知关闭、搜索超时和配对失败时，给出对应的恢复操作。
-- 系统配对码窗口必须保持打开。找到服务后，用户下拉通知栏，直接在Luoka通知中回复6位配对码。搜索和输入期间，点按通知正文不得拉起Luoka。应用内不放配对码输入框，也不要求用户切换应用或开启分屏。
+- 支持两种配对方式（可在设置中切换）：**通知回复模式**下系统配对码窗口保持打开，用户下拉通知栏直接回复 6 位配对码，搜索和输入期间点按通知正文不得拉起 Luoka；**应用内对话框模式**下允许在对话框中输入配对地址（`host:port`）与 6 位配对码。
+- 服务启动统一由随 APK 打包并安装到只读 `nativeLibraryDir` 的原生启动器二进制 `libluoka_starter.so` 执行，不再依赖共享外部存储上的 `start.sh`。
 - 配对完成后才引导用户返回Luoka，手动启动服务。已有配对记录时可跳过配对直接启动，重新发现连接端口，无需重复请求通知权限。
 - 验收时检查通知的搜索、输入、错误、取消和过期状态。用支持无线调试的设备确认回复时系统弹窗仍在，旧通知失效，成功后可返回启动。
 

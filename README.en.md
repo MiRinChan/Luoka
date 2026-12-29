@@ -12,7 +12,7 @@ Feedback: [GitHub Issues](https://github.com/MiRinChan/Luoka/issues)
 
 You can start Luoka with wireless debugging, ADB, or root.
 
-Luoka cannot be installed alongside Shizuku because both use the same package name. Android 16 or later is required.
+Luoka cannot be installed alongside Shizuku because both use the same package name. Android 7 (API 24) or later is required.
 
 ## Scripts
 

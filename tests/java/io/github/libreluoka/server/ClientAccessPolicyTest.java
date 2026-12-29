@@ -278,7 +278,7 @@ public final class ClientAccessPolicyTest {
 
         TestHarness() throws Exception {
             tempDir = Files.createTempDirectory("client-access-policy-test");
-            GrantPersistence persistence = new GrantPersistence(tempDir.resolve("grants.txt"));
+            GrantPersistence persistence = new GrantPersistence(tempDir.resolve("grants.txt").toFile());
             durableGrants = new DurableGrantController(persistence, grantStore);
             policy = new ClientAccessPolicy<>(
                     clients,

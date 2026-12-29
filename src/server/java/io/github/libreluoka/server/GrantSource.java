@@ -1,16 +1,16 @@
 package io.github.libreluoka.server;
 
-import java.nio.file.Path;
+import java.io.File;
 
 final class GrantSource {
     private GrantSource() {
     }
 
-    static Path select(Path defaultPath, String configuredPath) {
+    static File select(File defaultPath, String configuredPath) {
         if (configuredPath == null) return defaultPath;
         if (configuredPath.isEmpty()) {
             throw new IllegalArgumentException("grant path must not be empty");
         }
-        return Path.of(configuredPath);
+        return new File(configuredPath);
     }
 }

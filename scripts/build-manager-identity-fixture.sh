@@ -6,11 +6,16 @@ out=build/manager-identity-fixture
 sdk="${ANDROID_HOME:?}/platforms/android-37.0/android.jar"
 tools="$ANDROID_HOME/build-tools/37.0.0"
 mkdir -p "$out/classes"
-javac --release 11 -cp "$sdk" -d "$out/classes" \
+javac --release 11 -Xlint:all -Werror -cp "$sdk" -d "$out/classes" \
   scripts/fixtures/manager-identity/IdentityProvider.java \
   src/server/java/moe/shizuku/api/BinderContainer.java
 mapfile -t classes < <(find "$out/classes" -name '*.class')
-bash "$tools/d8" --min-api 36 --output "$out" "${classes[@]}"
+bash "$tools/d8" --min-api 24 --output "$out" "${classes[@]}"
+python3 scripts/check-dex-min-api.py \
+  --min-api 24 \
+  --dexdump "$tools/dexdump" \
+  --api-versions "$ANDROID_HOME/platforms/android-37.0/data/api-versions.xml" \
+  "$out/classes.dex"
 if [[ ! -f "$out/fixture.jks" ]]; then
   keytool -genkeypair -keystore "$out/fixture.jks" -storepass fixture-only \
     -keypass fixture-only -alias fixture -keyalg RSA -keysize 2048 \

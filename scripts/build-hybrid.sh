@@ -41,7 +41,7 @@ for server_abi in "${SERVER_ABIS[@]}"; do
     "$CMAKE_BIN" -S src/server -B "$build_dir" -G Ninja \
         -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
         -DANDROID_ABI="$server_abi" \
-        -DANDROID_PLATFORM=android-35 \
+        -DANDROID_PLATFORM=android-24 \
         -DCORE_INCLUDE_DIR="$(pwd)/src/core/include"
     "$CMAKE_BIN" --build "$build_dir"
 done
@@ -49,10 +49,8 @@ done
 # Build Java
 rm -rf "$OUT"
 mkdir -p "$OUT"
-find src/server/java -name "*.java" | xargs javac --release 11 -cp "$JAR" -d "$OUT"
-# The server uses framework APIs introduced after API 30; keep the DEX
-# minimum API aligned with the supported product floor until API 30 shims exist.
-SERVER_MIN_API=36
+find src/server/java -name "*.java" | xargs javac --release 11 -Xlint:all -Werror -cp "$JAR" -d "$OUT"
+SERVER_MIN_API=24
 find "$OUT" -name "*.class" | xargs bash "$D8" --min-api "$SERVER_MIN_API" --output "$OUT"
 scripts/check-remote-process-dex.sh "$OUT/classes.dex"
 

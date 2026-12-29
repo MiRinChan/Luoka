@@ -2,6 +2,7 @@ package io.github.libreluoka.naruru.scripts
 
 import android.content.Context
 import android.util.Log
+import io.github.libreluoka.naruru.CompatIo
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.MessageDigest
@@ -78,13 +79,13 @@ class BuiltinScriptsSeeder(private val repository: ScriptRepository, root: File)
     private fun matches(dir: File, parsed: ParsedScriptPackage): Boolean = runCatching {
         val files = dir.walkTopDown().onFail { _, error -> throw error }
             .onEnter {
-                check(!java.nio.file.Files.isSymbolicLink(it.toPath()))
+                check(!CompatIo.isSymbolicLink(it))
                 true
             }
             .filter { !it.isDirectory }.associateBy { it.relativeTo(dir).invariantSeparatorsPath }
         files.keys == parsed.files.keys && files.all { (path, file) ->
             val bytes = parsed.files.getValue(path)
-            file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) &&
+            file.isFile && !CompatIo.isSymbolicLink(file) &&
                 file.length() == bytes.size.toLong() && file.readBytes().contentEquals(bytes)
         }
     }.getOrDefault(false)

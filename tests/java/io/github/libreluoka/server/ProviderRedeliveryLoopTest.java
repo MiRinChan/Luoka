@@ -2,6 +2,8 @@ package io.github.libreluoka.server;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ProviderRedeliveryLoopTest {
@@ -9,7 +11,7 @@ public final class ProviderRedeliveryLoopTest {
         if (!condition) throw new AssertionError(message);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws InterruptedException {
         AtomicInteger supplierCalls = new AtomicInteger();
         List<String> deliveredServices = new ArrayList<>();
         List<String> errors = new ArrayList<>();
@@ -38,6 +40,27 @@ public final class ProviderRedeliveryLoopTest {
                 && "ams-2".equals(deliveredServices.get(0))
                 && "ams-3".equals(deliveredServices.get(1)),
                 "each iteration must resolve a fresh ActivityManager instance");
+
+        CountDownLatch immediatePass = new CountDownLatch(1);
+        Thread loop = ProviderRedeliveryLoop.start(
+                60_000L,
+                true,
+                () -> "ams-immediate",
+                service -> {
+                    require("ams-immediate".equals(service), "unexpected service instance");
+                    immediatePass.countDown();
+                },
+                error -> {
+                    throw new AssertionError("unexpected redelivery error: " + error);
+                });
+        try {
+            require(immediatePass.await(2, TimeUnit.SECONDS),
+                    "immediateFirstPass must execute without waiting for the interval");
+        } finally {
+            loop.interrupt();
+            loop.join(2000);
+        }
+        require(!loop.isAlive(), "redelivery loop must stop cleanly on interrupt");
 
         System.out.println("ProviderRedeliveryLoopTest passed");
     }

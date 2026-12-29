@@ -1,6 +1,5 @@
 package io.github.libreluoka.rish;
 
-import android.content.AttributionSource;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -10,6 +9,7 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
+import android.os.Parcelable;
 import android.os.Process;
 import android.os.RemoteException;
 import android.system.Os;
@@ -100,6 +100,7 @@ public final class RishMain {
     private static native long nativelyGetWindowSize();
     private static native long nativelyConsumeWindowChange();
 
+    @SuppressWarnings("deprecation") // standalone app_process has no framework-created main Looper.
     public static void main(String[] arguments) {
         int exitCode = 1;
         boolean raw = false;
@@ -337,6 +338,88 @@ public final class RishMain {
         return out.toString();
     }
 
+    private static final class Api31 {
+        private Api31() {}
+
+        static Bundle call(Object provider, int callingUid, String packageName,
+                String authority, String method, String arg, Bundle extras) throws Exception {
+            android.content.AttributionSource attribution =
+                    new android.content.AttributionSource.Builder(callingUid)
+                            .setPackageName(packageName)
+                            .build();
+            Method call = provider.getClass().getMethod("call",
+                    android.content.AttributionSource.class, String.class,
+                    String.class, String.class, Bundle.class);
+            return (Bundle) call.invoke(provider, attribution, authority, method, arg, extras);
+        }
+    }
+
+    private static final class Api33 {
+        private Api33() {}
+
+        static <T extends Parcelable> T getParcelable(Bundle bundle, String key, Class<T> clazz) {
+            return bundle.getParcelable(key, clazz);
+        }
+    }
+
+    private static <T extends Parcelable> T getParcelable(
+            Bundle bundle, String key, Class<T> clazz) {
+        if (bundle == null) return null;
+        if (Build.VERSION.SDK_INT >= 33) {
+            return Api33.getParcelable(bundle, key, clazz);
+        }
+        return getParcelableLegacy(bundle, key, clazz);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static <T extends Parcelable> T getParcelableLegacy(
+            Bundle bundle, String key, Class<T> clazz) {
+        Parcelable value = bundle.getParcelable(key);
+        return clazz.isInstance(value) ? clazz.cast(value) : null;
+    }
+
+    private static Object asActivityManager(IBinder amBinder) throws Exception {
+        try {
+            Class<?> stub = Class.forName("android.app.IActivityManager$Stub");
+            return stub.getMethod("asInterface", IBinder.class).invoke(null, amBinder);
+        } catch (ClassNotFoundException | NoSuchMethodException legacy) {
+            Class<?> amNative = Class.forName("android.app.ActivityManagerNative");
+            return amNative.getMethod("asInterface", IBinder.class).invoke(null, amBinder);
+        }
+    }
+
+    private static Bundle callProviderCompat(Object provider, String packageName,
+            String authority, String method, String arg, Bundle extras) throws Exception {
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                return Api31.call(provider, Process.myUid(), packageName,
+                        authority, method, arg, extras);
+            } catch (NoSuchMethodException unavailable) {
+                // Fall through to older signatures.
+            }
+        }
+        try {
+            Method call30 = provider.getClass().getMethod("call",
+                    String.class, String.class, String.class,
+                    String.class, String.class, Bundle.class);
+            return (Bundle) call30.invoke(provider, packageName, null, authority,
+                    method, arg, extras);
+        } catch (NoSuchMethodException unavailable) {
+            // Fall through.
+        }
+        try {
+            Method call29 = provider.getClass().getMethod("call",
+                    String.class, String.class, String.class, String.class, Bundle.class);
+            return (Bundle) call29.invoke(provider, packageName, authority,
+                    method, arg, extras);
+        } catch (NoSuchMethodException unavailable) {
+            // Fall through.
+        }
+        Method callLegacy = provider.getClass().getMethod("call",
+                String.class, String.class, String.class, Bundle.class);
+        return (Bundle) callLegacy.invoke(provider, authority, method, arg, extras);
+    }
+
     private static IBinder acquireServer(Context context, String packageName) throws Exception {
         Bundle result = callRishProviderExternal(packageName);
         if (result == null) {
@@ -354,7 +437,7 @@ public final class RishMain {
             }
         }
         result.setClassLoader(BinderContainer.class.getClassLoader());
-        BinderContainer container = result.getParcelable(EXTRA_BINDER, BinderContainer.class);
+        BinderContainer container = getParcelable(result, EXTRA_BINDER, BinderContainer.class);
         if (container == null || container.binder == null || !container.binder.pingBinder()) {
             throw new RemoteException("Luoka provider returned no live server binder");
         }
@@ -391,6 +474,7 @@ public final class RishMain {
     private static Bundle callRishProviderExternal(String packageName) throws Exception {
         Object activityManager = null;
         IBinder token = new Binder();
+        int userId = Process.myUid() / 100000;
         boolean acquired = false;
         try {
             Class<?> serviceManager = Class.forName("android.os.ServiceManager");
@@ -399,14 +483,21 @@ public final class RishMain {
             if (amBinder == null) {
                 return null;
             }
-            Class<?> stub = Class.forName("android.app.IActivityManager$Stub");
-            activityManager = stub.getMethod("asInterface", IBinder.class).invoke(null, amBinder);
-            Method getExternal = activityManager.getClass().getMethod(
-                    "getContentProviderExternal",
-                    String.class, int.class, IBinder.class, String.class);
-            int userId = Process.myUid() / 100000;
-            Object holder = getExternal.invoke(
-                    activityManager, RISH_PROVIDER_AUTHORITY, userId, token, packageName);
+            activityManager = asActivityManager(amBinder);
+            Object holder;
+            try {
+                Method getExternal = activityManager.getClass().getMethod(
+                        "getContentProviderExternal",
+                        String.class, int.class, IBinder.class, String.class);
+                holder = getExternal.invoke(
+                        activityManager, RISH_PROVIDER_AUTHORITY, userId, token, packageName);
+            } catch (NoSuchMethodException legacy) {
+                Method getExternal = activityManager.getClass().getMethod(
+                        "getContentProviderExternal",
+                        String.class, int.class, IBinder.class);
+                holder = getExternal.invoke(
+                        activityManager, RISH_PROVIDER_AUTHORITY, userId, token);
+            }
             if (holder == null) {
                 return null;
             }
@@ -415,24 +506,8 @@ public final class RishMain {
             if (provider == null) {
                 return null;
             }
-            Bundle extras = new Bundle();
-            AttributionSource attribution = new AttributionSource.Builder(Process.myUid())
-                    .setPackageName(packageName)
-                    .build();
-            Bundle response;
-            try {
-                Method call = provider.getClass().getMethod("call",
-                        AttributionSource.class, String.class, String.class,
-                        String.class, Bundle.class);
-                response = (Bundle) call.invoke(
-                        provider, attribution, RISH_PROVIDER_AUTHORITY,
-                        METHOD_GET_BINDER, null, extras);
-            } catch (NoSuchMethodException legacy) {
-                Method call = provider.getClass().getMethod("call",
-                        String.class, String.class, String.class, Bundle.class);
-                response = (Bundle) call.invoke(
-                        provider, RISH_PROVIDER_AUTHORITY, METHOD_GET_BINDER, null, extras);
-            }
+            Bundle response = callProviderCompat(provider, packageName,
+                    RISH_PROVIDER_AUTHORITY, METHOD_GET_BINDER, null, new Bundle());
             if (response == null) {
                 throw new RemoteException("Luoka server is not running");
             }
@@ -451,6 +526,18 @@ public final class RishMain {
         } finally {
             if (acquired && activityManager != null) {
                 try {
+                    if (userId != 0) {
+                        try {
+                            Method removeAsUser = activityManager.getClass().getMethod(
+                                    "removeContentProviderExternalAsUser",
+                                    String.class, IBinder.class, int.class);
+                            removeAsUser.invoke(activityManager,
+                                    RISH_PROVIDER_AUTHORITY, token, userId);
+                            return null;
+                        } catch (NoSuchMethodException unavailable) {
+                            // Fall through.
+                        }
+                    }
                     Method remove = activityManager.getClass().getMethod(
                             "removeContentProviderExternal", String.class, IBinder.class);
                     remove.invoke(activityManager, RISH_PROVIDER_AUTHORITY, token);

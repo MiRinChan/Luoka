@@ -16,7 +16,7 @@ import rikka.shizuku.Shizuku;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
@@ -238,7 +238,7 @@ public class NaruruBridge {
 
     // ---- Lifecycle & auto-refresh ----
 
-    public static void init() {
+    public static synchronized void init() {
         if (initialized) return;
         initialized = true;
 
@@ -288,16 +288,6 @@ public class NaruruBridge {
         }
     }
 
-    // ---- Asset extraction (delegated to NaruruAssets) ----
-
-    public static void extractStartScript(Context context) {
-        NaruruAssets.extractStartScript(context);
-    }
-
-    public static void extractHybridArtifacts(Context context) {
-        NaruruAssets.extractHybridArtifacts(context);
-    }
-
     // ---- Settings & system UI (delegated to NaruruSystemUi) ----
 
     public static int getSetting(Context context, String key, int defaultValue) {
@@ -306,18 +296,6 @@ public class NaruruBridge {
 
     public static void setSetting(Context context, String key, int value) {
         NaruruSystemUi.setSetting(context, key, value);
-    }
-
-    public static String getSystemLanguage() {
-        return NaruruSystemUi.getSystemLanguage();
-    }
-
-    public static int[] getDynamicColors(Context context, int forceDark) {
-        return NaruruSystemUi.getDynamicColors(context, forceDark);
-    }
-
-    public static void configureSystemBars(Activity activity, boolean lightBg) {
-        NaruruSystemUi.configureSystemBars(activity, lightBg);
     }
 
     public static void copyToClipboard(Context context, String text) {
@@ -449,6 +427,18 @@ public class NaruruBridge {
                 ScriptBus.status(snapshotConnected, snapshotUid, snapshotDiagnostics);
             }
         });
+    }
+
+    static boolean awaitStatusRefresh(long timeoutMs) {
+        queueStatusRefresh();
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        backendExecutor.execute(latch::countDown);
+        try {
+            return latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     // Legacy display API. Only appScan receives authoritative scan completions.
@@ -666,17 +656,6 @@ public class NaruruBridge {
         }
     }
 
-    public static boolean requestGrantDecision(int uid, int value) {
-        GrantDecisionState.Attempt attempt = grantDecisions.begin(uid, value);
-        if (attempt == null) return false;
-        backendExecutor.execute(() -> {
-            boolean success = updateFlagsForUid(attempt.uid, WIRE_FLAG_MASK, attempt.value);
-            grantDecisions.complete(attempt, success);
-            if (success && appContext != null) queueAppRefresh(appContext);
-        });
-        return true;
-    }
-
     public static boolean requestExactGrantDecision(int userId, int uid, String packageName,
             String signingDigest, int mode, int value) {
         if (userId < 0 || uid < 0 || packageName == null || packageName.isEmpty()
@@ -732,11 +711,6 @@ public class NaruruBridge {
                 + signingDigest + "\u0000" + mode;
     }
 
-    public static int[] getGrantDecisionSnapshot(int uid) {
-        GrantDecisionState.Snapshot snapshot = grantDecisions.snapshot(uid);
-        return new int[] {snapshot.status, snapshot.value};
-    }
-
     public static int[] getExactGrantDecisionSnapshot(int userId, int uid, String packageName,
             String signingDigest, int mode) {
         GrantDecisionState.Snapshot snapshot = grantDecisions.snapshot(
@@ -745,6 +719,7 @@ public class NaruruBridge {
     }
 
     static void requestExit(boolean clear, java.util.function.IntConsumer result) {
+        WatchdogService.markIntentionalStop();
         backendExecutor.execute(() -> {
             IBinder binder = refreshServerBinder();
             if (binder == null) {
@@ -780,17 +755,18 @@ public class NaruruBridge {
     }
 
     public static boolean startRootServer(Context context) {
-        File filesDir = context.getExternalFilesDir(null);
-        File abiMarker = new File(filesDir, "hybrid_abi");
-        File startScript = new File(filesDir, "start.sh");
-        if (!abiMarker.isFile() || !startScript.isFile()) {
-            startupLog.set("hybrid artifacts not extracted");
-            Log.e(TAG, "startRootServer: hybrid artifacts or start.sh not extracted");
+        if (context == null) {
+            startupLog.set("Context unavailable");
+            return false;
+        }
+        File starter = NaruruAssets.getStarterFile(context);
+        if (starter == null || !starter.isFile()) {
+            startupLog.set("Starter binary unavailable");
+            Log.e(TAG, "startRootServer: starter binary unavailable");
             return false;
         }
         try {
-            String abi = new String(Files.readAllBytes(abiMarker.toPath())).trim();
-            startupLog.set("Starting root server (abi=" + abi + ")...\n");
+            startupLog.set("Starting root server...\n");
             // Open a fresh shell per attempt so a denied su never caches a non-root shell.
             com.topjohnwu.superuser.Shell shell =
                     com.topjohnwu.superuser.Shell.Builder.create().setTimeout(15).build();
@@ -815,8 +791,10 @@ public class NaruruBridge {
                     }
                 }
             }) {
-                boolean success = runRootStartupCommand(
-                        session, "sh '" + startScript.getAbsolutePath() + "' --background --all");
+                String command = RootStartup.quote(starter.getAbsolutePath()) + " --background --all";
+                long versionCode = SystemEnvironment.currentAppVersionCode(context);
+                if (versionCode > 0) command += " --version-code=" + versionCode;
+                boolean success = runRootStartupCommand(session, command);
                 if (success) {
                     Log.i(TAG, "startRootServer: server starting in background");
                     queueStatusRefresh();
@@ -909,16 +887,12 @@ public class NaruruBridge {
 
     // ---- Wireless ADB (delegated to WirelessAdbController) ----
 
-    public static String[] getWirelessAdbSnapshot() {
+    static WirelessAdbController.WirelessSnapshot getWirelessAdbSnapshot() {
         return WirelessAdbController.snapshot();
     }
 
     public static void discoverWirelessAdb(Activity activity) {
         WirelessAdbController.discover(activity);
-    }
-
-    public static void pairWirelessAdb(Context context, String endpoint, String code) {
-        WirelessAdbController.pair(context, endpoint, code);
     }
 
     public static void startWirelessAdb(Context context, String endpoint) {

@@ -23,8 +23,7 @@ public final class IdentityProvider extends ContentProvider {
         Bundle result = new Bundle();
         if ("sendBinder".equals(method)) {
             extras.setClassLoader(BinderContainer.class.getClassLoader());
-            BinderContainer container = extras.getParcelable(
-                    "moe.shizuku.privileged.api.intent.extra.BINDER", BinderContainer.class);
+            BinderContainer container = getBinderContainer(extras);
             server = container == null ? null : container.binder;
             result.putBoolean("received", server != null);
             return result;
@@ -148,6 +147,21 @@ public final class IdentityProvider extends ContentProvider {
             reply.recycle();
             data.recycle();
         }
+    }
+
+    private static final class Api33 {
+        static BinderContainer getBinderContainer(Bundle extras) {
+            return extras.getParcelable(
+                    "moe.shizuku.privileged.api.intent.extra.BINDER", BinderContainer.class);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static BinderContainer getBinderContainer(Bundle extras) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            return Api33.getBinderContainer(extras);
+        }
+        return extras.getParcelable("moe.shizuku.privileged.api.intent.extra.BINDER");
     }
 
     @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }

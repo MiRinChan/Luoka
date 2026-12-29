@@ -1,8 +1,9 @@
 package io.github.libreluoka.naruru.ui
 
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 enum class LogLevel(val rank: Int) { Info(0), Warn(1), Error(2), Notify(3) }
 enum class LogFilterLevel { Notify, WarnAndAbove, All }
@@ -52,14 +53,17 @@ data class LogEntry(
     }
 }
 
-private val clock = DateTimeFormatter.ofPattern("HH:mm:ss.SSS").withZone(ZoneId.systemDefault())
+private val serviceTimeFormat = ThreadLocal.withInitial {
+    SimpleDateFormat("HH:mm:ss.SSS", Locale.US).apply {
+        timeZone = TimeZone.getDefault()
+    }
+}
 
 internal fun parseServiceLine(line: String): LogEntry {
     val epoch = line.take(13).toLongOrNull()?.takeIf { line.getOrNull(13) == ' ' }
     val body = if (epoch == null) line else line.drop(14)
-    return LogEntry("SERVER", body.removePrefix("LibreLuokaHybrid: "), epoch?.let {
-        clock.format(Instant.ofEpochMilli(it))
-    }.orEmpty(), timestampMs = epoch)
+    val time = epoch?.let { serviceTimeFormat.get()?.format(Date(it)) }.orEmpty()
+    return LogEntry("SERVER", body.removePrefix("LibreLuokaHybrid: "), time, timestampMs = epoch)
 }
 
 internal fun NaruruUiState.logEntries(): List<LogEntry> = buildList {

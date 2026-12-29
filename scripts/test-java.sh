@@ -28,6 +28,7 @@ javac --release 11 -d "$out" \
   "$pkg_src/OwnedChildController.java" \
   "$pkg_src/PackageIdentityResolver.java" \
   "$pkg_src/PendingPermissionRequestStore.java" \
+  "$pkg_src/ProcessCompat.java" \
   "$pkg_src/ProcessDrainer.java" \
   "$pkg_src/ProcessGroup.java" \
   "$pkg_src/ProviderRedeliveryLoop.java" \
@@ -52,6 +53,7 @@ javac --release 11 -d "$out" \
   "$pkg_test/OwnedChildControllerTest.java" \
   "$pkg_test/PackageIdentityResolverTest.java" \
   "$pkg_test/PendingPermissionRequestStoreTest.java" \
+  "$pkg_test/ProcessCompatTest.java" \
   "$pkg_test/ProcessDrainerTest.java" \
   "$pkg_test/ProcessGroupTest.java" \
   "$pkg_test/ProviderRedeliveryLoopTest.java" \
@@ -78,6 +80,7 @@ for test_class in \
   OwnedChildControllerTest \
   PackageIdentityResolverTest \
   PendingPermissionRequestStoreTest \
+  ProcessCompatTest \
   ProcessDrainerTest \
   ProcessGroupTest \
   ProviderRedeliveryLoopTest \
@@ -90,6 +93,24 @@ for test_class in \
   UserServiceRetirementPolicyTest; do
   java -cp "$out" "io.github.libreluoka.server.$test_class"
 done
+
+# Compile and run AndroidCompat reflective API 24–37 shim tests against android.jar.
+ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+android_jar="$ANDROID_HOME/platforms/android-37.0/android.jar"
+if [[ -f "$android_jar" ]]; then
+  shim_out="$out/android-compat"
+  mkdir -p "$shim_out"
+  javac --release 11 -Xlint:all -Werror -cp "$android_jar:$out" -d "$shim_out" \
+    "$pkg_src/AndroidCompat.java" \
+    "$pkg_test/AndroidCompatShimTest.java"
+  java -cp "$shim_out:$out:$android_jar" \
+    io.github.libreluoka.server.AndroidCompatShimTest
+elif [[ "${ALLOW_SKIP_ANDROID_SHIM:-0}" == "1" ]]; then
+  echo "WARNING: android.jar unavailable; skipping AndroidCompatShimTest (ALLOW_SKIP_ANDROID_SHIM=1)" >&2
+else
+  echo "ERROR: android.jar unavailable at $android_jar (set ALLOW_SKIP_ANDROID_SHIM=1 to skip)" >&2
+  exit 1
+fi
 
 scripts/test-naruru-start-background.sh
 scripts/test-wireless-adb-start.sh

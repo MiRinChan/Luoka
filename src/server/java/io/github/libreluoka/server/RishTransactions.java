@@ -111,7 +111,8 @@ final class RishTransactions {
             session.startWatching();
             reply.writeNoException();
             LibreLuokaHybridServer.log("rish create caller=" + key
-                    + " tty=" + tty + " command=" + java.util.Arrays.toString(command));
+                    + " tty=" + tty + " cmd0=" + (command.length > 0 ? command[0] : "")
+                    + " argc=" + command.length);
         } catch (Exception error) {
             if (session != null) {
                 if (registered) {

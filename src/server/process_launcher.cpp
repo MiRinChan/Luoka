@@ -84,7 +84,26 @@ void terminate_group(pid_t group) {
     if (group_exists(group)) kill(-group, SIGKILL);
 }
 
+bool has_other_children(pid_t leader) {
+    char path[64];
+    std::snprintf(path, sizeof(path), "/proc/%d/task/%d/children",
+            static_cast<int>(getpid()), static_cast<int>(getpid()));
+    FILE* f = std::fopen(path, "r");
+    if (!f) return true;  // Conservative fallback when proc children file is unavailable.
+    int pid = 0;
+    bool found_other = false;
+    while (std::fscanf(f, "%d", &pid) == 1) {
+        if (pid != static_cast<int>(leader)) {
+            found_other = true;
+            break;
+        }
+    }
+    std::fclose(f);
+    return found_other;
+}
+
 void terminate_group_with_reserved_leader(pid_t group) {
+    if (!has_other_children(group)) return;
     kill(-group, SIGTERM);
     const struct timespec grace = {0, 100 * 1000 * 1000};
     nanosleep(&grace, nullptr);

@@ -98,10 +98,12 @@ final class ProcessGroup {
             closeQuietly(process.getOutputStream());
             process.destroy();
             try {
-                if (!process.waitFor(1, TimeUnit.SECONDS)) process.destroyForcibly();
+                if (!ProcessCompat.waitFor(process, 1, TimeUnit.SECONDS)) {
+                    ProcessCompat.destroyForcibly(process);
+                }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
-                process.destroyForcibly();
+                ProcessCompat.destroyForcibly(process);
             }
             throw error;
         }
@@ -194,7 +196,7 @@ final class ProcessGroup {
     }
 
     void terminate() {
-        if (!process.isAlive()) {
+        if (!ProcessCompat.isAlive(process)) {
             closeQuietly(stdout);
             closeQuietly(stderr);
             return;
@@ -207,13 +209,13 @@ final class ProcessGroup {
         }
         process.destroy();
         try {
-            if (!process.waitFor(1, TimeUnit.SECONDS)) {
+            if (!ProcessCompat.waitFor(process, 1, TimeUnit.SECONDS)) {
                 try {
                     nativelyTerminateProcessGroup(id);
                 } catch (RuntimeException | UnsatisfiedLinkError ignored) {
                 }
-                process.destroyForcibly();
-                process.waitFor(1, TimeUnit.SECONDS);
+                ProcessCompat.destroyForcibly(process);
+                ProcessCompat.waitFor(process, 1, TimeUnit.SECONDS);
             }
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
@@ -221,7 +223,7 @@ final class ProcessGroup {
                 nativelyTerminateProcessGroup(id);
             } catch (RuntimeException | UnsatisfiedLinkError ignored) {
             }
-            process.destroyForcibly();
+            ProcessCompat.destroyForcibly(process);
         }
         closeQuietly(stdout);
         closeQuietly(stderr);

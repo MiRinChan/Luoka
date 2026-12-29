@@ -98,4 +98,16 @@ class CachedAppsStoreTest {
             assertEquals(GrantState.Denied, CachedAppsStore(tempFolder.root).loadPending().single().grant)
         }
     }
+
+    @Test
+    fun clearingPendingEditsWhenPendingFileIsAlreadyGoneDoesNotThrow() {
+        val store = CachedAppsStore(tempFolder.root)
+        val app = sampleApp("io.example.zeta", "Zeta Terminal", GrantState.Allowed)
+        store.save(listOf(app))
+        store.recordOfflineEdit(app, GrantState.Denied)
+        val pendingFile = File(tempFolder.root, "pending_offline_grants.json")
+        pendingFile.delete()
+        assertEquals(emptyList<PendingOfflineGrant>(), store.reconcileWithServer(listOf(app.copy(grant = GrantState.Denied))))
+        assertEquals(emptyList<PendingOfflineGrant>(), store.loadPending())
+    }
 }

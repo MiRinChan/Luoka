@@ -13,11 +13,16 @@ final class AdbPacketCodec {
     static final int MAX_PAYLOAD = 1024 * 1024;
 
     static final int CNXN = command("CNXN");
+    static final int AUTH = command("AUTH");
     static final int OPEN = command("OPEN");
     static final int OKAY = command("OKAY");
     static final int CLSE = command("CLSE");
     static final int WRTE = command("WRTE");
     static final int STLS = command("STLS");
+
+    static final int AUTH_TOKEN = 1;
+    static final int AUTH_SIGNATURE = 2;
+    static final int AUTH_RSAPUBLICKEY = 3;
 
     static final class Packet {
         final int command;

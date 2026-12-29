@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
@@ -33,7 +34,7 @@ final class ScriptRpcTransactions implements ScriptRpcDispatcher.Backend {
         if (reply == null) throw new IllegalArgumentException("Script RPC requires a reply");
         String method = data.readString();
         String payload = data.readString();
-        data.enforceNoDataAvail();
+        AndroidCompat.enforceNoDataAvail(data);
         long token = Binder.clearCallingIdentity();
         try {
             String response;
@@ -95,12 +96,20 @@ final class ScriptRpcTransactions implements ScriptRpcDispatcher.Backend {
             child.getOutputStream().close();
             Capture stdout = new Capture(child.getInputStream());
             Capture stderr = new Capture(group.stderr());
-            if (!child.waitFor(timeout, TimeUnit.MILLISECONDS)) throw new IOException("Command timed out");
+            if (!ProcessCompat.waitFor(child, timeout, TimeUnit.MILLISECONDS)) {
+                throw new IOException("Command timed out");
+            }
             int code = child.exitValue();
             String out = stdout.output();
             String err = stderr.output();
-            if (method.equals("shell.run")) return Map.of("exit_code", code, "stdout", out,
-                    "stderr", err, "truncated", stdout.truncated || stderr.truncated);
+            if (method.equals("shell.run")) {
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("exit_code", code);
+                result.put("stdout", out);
+                result.put("stderr", err);
+                result.put("truncated", stdout.truncated || stderr.truncated);
+                return result;
+            }
             if (stdout.truncated || stderr.truncated) throw new IOException("Incomplete command output");
             if (code != 0) throw new IOException("Exit " + code + ": " + err);
             if (method.equals("input.dump_ui")) return ScriptRpcDispatcher.hierarchy(out, err);
@@ -139,7 +148,13 @@ final class ScriptRpcTransactions implements ScriptRpcDispatcher.Backend {
             Class<?> type = Class.forName("com.android.internal.telephony.ISub");
             Object subscriptions = Class.forName(type.getName() + "$Stub")
                     .getMethod("asInterface", IBinder.class).invoke(null, service("isub"));
-            int[] ids = (int[]) type.getMethod("getActiveSubIdList", boolean.class).invoke(subscriptions, false);
+            int[] ids;
+            try {
+                ids = (int[]) type.getMethod("getActiveSubIdList", boolean.class)
+                        .invoke(subscriptions, false);
+            } catch (NoSuchMethodException legacy) {
+                ids = (int[]) type.getMethod("getActiveSubIdList").invoke(subscriptions);
+            }
             List<Integer> result = new ArrayList<>();
             if (ids != null) for (int id : ids) result.add(id);
             return result;
@@ -151,10 +166,11 @@ final class ScriptRpcTransactions implements ScriptRpcDispatcher.Backend {
         Class<?> stub = Class.forName("com.android.internal.telephony.ICarrierConfigLoader$Stub");
         Object loader = stub.getMethod("asInterface", IBinder.class).invoke(null, service("carrier_config"));
         try {
-            stub.getMethod("overrideConfig", int.class, PersistableBundle.class, boolean.class)
+            loader.getClass().getMethod("overrideConfig", int.class, PersistableBundle.class, boolean.class)
                     .invoke(loader, id, config, persistent);
         } catch (NoSuchMethodException legacy) {
-            stub.getMethod("overrideConfig", int.class, PersistableBundle.class).invoke(loader, id, config);
+            loader.getClass().getMethod("overrideConfig", int.class, PersistableBundle.class)
+                    .invoke(loader, id, config);
         }
         return null;
     }

@@ -35,14 +35,25 @@ final class ProviderRedeliveryLoop {
 
     static <T> Thread start(long intervalMs, ServiceSupplier<T> serviceSupplier,
             DeliveryAction<T> deliveryAction, Consumer<String> errorLogger) {
+        return start(intervalMs, false, serviceSupplier, deliveryAction, errorLogger);
+    }
+
+    static <T> Thread start(long intervalMs, boolean immediateFirstPass,
+            ServiceSupplier<T> serviceSupplier, DeliveryAction<T> deliveryAction,
+            Consumer<String> errorLogger) {
         long safeIntervalMs = Math.max(100L, intervalMs);
         Thread thread = new Thread(() -> {
+            boolean first = immediateFirstPass;
             while (!Thread.currentThread().isInterrupted()) {
-                try {
-                    Thread.sleep(safeIntervalMs);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    break;
+                if (first) {
+                    first = false;
+                } else {
+                    try {
+                        Thread.sleep(safeIntervalMs);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
                 }
                 runOnce(serviceSupplier, deliveryAction, errorLogger);
             }

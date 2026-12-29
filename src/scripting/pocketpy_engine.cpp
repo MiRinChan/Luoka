@@ -37,16 +37,18 @@ std::mutex vm_mutex;
 std::bitset<16> occupied;
 thread_local Execution* active;
 
-std::optional<std::string> read_source(const fs::path& relative) {
+std::optional<std::string> read_source_from(const fs::path& root,
+                                           const HostCallbacks& host,
+                                           const fs::path& relative) {
     if (relative.is_absolute() || relative.extension() != ".py") return {};
     std::error_code ec;
-    auto path = fs::canonical(active->root / relative, ec);
+    auto path = fs::canonical(root / relative, ec);
     if (ec || !fs::is_regular_file(path, ec)) return {};
-    auto local = path.lexically_relative(active->root);
+    auto local = path.lexically_relative(root);
     if (local.empty() || *local.begin() == "..") return {};
     constexpr size_t limit = 2 * 1024 * 1024;
     // Editor buffers may replace the contents of existing, in-package Python files only.
-    if (const auto* sources = active->host.source_overrides) {
+    if (const auto* sources = host.source_overrides) {
         auto it = sources->find(local.generic_string());
         if (it != sources->end()) {
             if (it->second.size() > limit || it->second.find('\0') != std::string::npos) return {};
@@ -64,6 +66,10 @@ std::optional<std::string> read_source(const fs::path& relative) {
     }
     if (stream.bad() || !stream.eof() || source.find('\0') != std::string::npos) return {};
     return source;
+}
+
+std::optional<std::string> read_source(const fs::path& relative) {
+    return read_source_from(active->root, active->host, relative);
 }
 
 char* import_file(const char* path, int* size) {
@@ -198,9 +204,10 @@ struct JsonReader {
             if (!digits()) return false;
         }
         if (real) {
-            char* end;
-            double n = std::strtod(start, &end);
-            if (end != input.data() || !std::isfinite(n)) return false;
+            std::string token(start, static_cast<size_t>(input.data() - start));
+            char* end = nullptr;
+            double n = std::strtod(token.c_str(), &end);
+            if (end != token.c_str() + token.size() || !std::isfinite(n)) return false;
             py_newfloat(dest, n);
         } else {
             int64_t n;
@@ -265,8 +272,17 @@ bool call_host(int, py_Ref argv) {
     if (!py_checkstr(py_arg(0)) || !py_checkstr(py_arg(1))) return false;
     if (cancelled()) return py_exception(active->interrupted, "Script cancelled");
     try {
-        std::string method = py_tostr(py_arg(0));
-        auto payload = encode_json(py_tostr(py_arg(1)));
+        int method_len = 0;
+        const char* method_ptr = py_tostrn(py_arg(0), &method_len);
+        int payload_len = 0;
+        const char* payload_ptr = py_tostrn(py_arg(1), &payload_len);
+        if (!method_ptr || !payload_ptr
+                || std::memchr(method_ptr, '\0', static_cast<size_t>(method_len)) != nullptr
+                || std::memchr(payload_ptr, '\0', static_cast<size_t>(payload_len)) != nullptr) {
+            return py_exception(tp_ValueError, "RPC strings must not contain NUL bytes");
+        }
+        std::string method(method_ptr, static_cast<size_t>(method_len));
+        auto payload = encode_json(std::string_view(payload_ptr, static_cast<size_t>(payload_len)));
         std::string response;
         {
             HostScope scope;
@@ -348,14 +364,16 @@ _luoka_cleanup()
 RunResult run_hook(const std::string& dir, const std::string& entry, const std::string& hook,
                    const std::string& context, const HostCallbacks& callbacks) {
     if (active) return {false, "Recursive script execution", {}};
+    std::error_code ec;
+    fs::path canonical_dir = fs::canonical(dir, ec);
+    if (ec) return {false, "Invalid script directory", {}};
+    auto source = read_source_from(canonical_dir, callbacks, entry);
     std::unique_lock lock(vm_mutex);
     static Runtime runtime;
-    std::error_code ec;
     if (occupied.all()) return {false, "No free script VM", {}};
     int slot = 0;
     while (occupied[slot]) ++slot;
-    Execution run{fs::canonical(dir, ec), callbacks, {}, {}, lock, slot};
-    if (ec) return {false, "Invalid script directory", {}};
+    Execution run{std::move(canonical_dir), callbacks, {}, {}, lock, slot};
     occupied.set(slot);
     py_switchvm(slot);
     active = &run;
@@ -370,7 +388,6 @@ RunResult run_hook(const std::string& dir, const std::string& entry, const std::
             active = nullptr;
         }
     } cleanup{run};
-    auto source = read_source(entry);
     if (!source) {
         run.result.error = "Invalid script entry";
     } else if (!(run.result.ok = execute(*source, entry, hook, context))) {

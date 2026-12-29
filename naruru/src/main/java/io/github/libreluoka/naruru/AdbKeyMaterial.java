@@ -8,9 +8,6 @@ import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
@@ -24,10 +21,10 @@ import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
+import javax.crypto.Cipher;
 
 /** Per-install RSA identity shared by Wireless debugging pairing and transport TLS. */
 final class AdbKeyMaterial {
@@ -38,6 +35,11 @@ final class AdbKeyMaterial {
     private static final int ADB_PUBLIC_KEY_BYTES = 4 + 4 + RSA_BYTES + RSA_BYTES + 4;
     private static final byte[] SHA256_WITH_RSA = derSequence(
             derOid(1, 2, 840, 113549, 1, 1, 11), derNull());
+    // Standard ASN.1 DigestInfo prefix for SHA-1 used by ADB RSA AUTH_SIGNATURE.
+    private static final byte[] ADB_SHA1_DIGEST_INFO_PREFIX = {
+            0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e,
+            0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14,
+    };
     private static final SecureRandom RANDOM = new SecureRandom();
 
     final PrivateKey privateKey;
@@ -74,7 +76,10 @@ final class AdbKeyMaterial {
         try {
             writePrivateFile(certFile, certificate.getEncoded());
         } catch (IOException | GeneralSecurityException e) {
-            Files.deleteIfExists(keyFile.toPath());
+            try {
+                CompatIo.deleteIfExists(keyFile);
+            } catch (IOException ignored) {
+            }
             throw e;
         }
         return material;
@@ -88,10 +93,24 @@ final class AdbKeyMaterial {
         return pem("CERTIFICATE", certificate.getEncoded());
     }
 
+    /** Signs a raw 20-byte ADB AUTH token using standard RSA/ECB/PKCS1Padding DigestInfo. */
+    byte[] signAdbAuthToken(byte[] token) throws GeneralSecurityException {
+        if (token == null || token.length != 20) {
+            throw new GeneralSecurityException("Invalid ADB AUTH token length");
+        }
+        byte[] digestInfo = new byte[ADB_SHA1_DIGEST_INFO_PREFIX.length + token.length];
+        System.arraycopy(ADB_SHA1_DIGEST_INFO_PREFIX, 0, digestInfo, 0,
+                ADB_SHA1_DIGEST_INFO_PREFIX.length);
+        System.arraycopy(token, 0, digestInfo, ADB_SHA1_DIGEST_INFO_PREFIX.length, token.length);
+        Cipher cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding");
+        cipher.init(Cipher.ENCRYPT_MODE, privateKey);
+        return cipher.doFinal(digestInfo);
+    }
+
     private static AdbKeyMaterial load(File keyFile, File certFile)
             throws IOException, GeneralSecurityException {
-        byte[] keyBytes = Files.readAllBytes(keyFile.toPath());
-        byte[] certBytes = Files.readAllBytes(certFile.toPath());
+        byte[] keyBytes = CompatIo.readAllBytes(keyFile);
+        byte[] certBytes = CompatIo.readAllBytes(certFile);
         KeyFactory factory = KeyFactory.getInstance("RSA");
         PrivateKey key = factory.generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
         X509Certificate certificate = (X509Certificate) CertificateFactory.getInstance("X.509")
@@ -100,20 +119,7 @@ final class AdbKeyMaterial {
     }
 
     private static void writePrivateFile(File target, byte[] bytes) throws IOException {
-        File temporary = new File(target.getParentFile(), target.getName() + ".new");
-        Files.write(temporary.toPath(), bytes);
-        temporary.setReadable(false, false);
-        temporary.setWritable(false, false);
-        if (!temporary.setReadable(true, true) || !temporary.setWritable(true, true)) {
-            Files.deleteIfExists(temporary.toPath());
-            throw new IOException("Cannot restrict Wireless ADB key file permissions");
-        }
-        try {
-            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        }
+        CompatIo.writeAtomically(target, bytes, true);
     }
 
     private static X509Certificate createCertificate(KeyPair pair)
@@ -172,7 +178,7 @@ final class AdbKeyMaterial {
         output.put(fixedLittleEndian(modulus, RSA_BYTES));
         output.put(fixedLittleEndian(rSquared, RSA_BYTES));
         output.putInt(key.getPublicExponent().intValue());
-        return Base64.getEncoder().encodeToString(output.array()) + " libreluoka@android";
+        return CompatIo.encodeBase64(output.array(), 0) + " libreluoka@android";
     }
 
     private static byte[] fixedLittleEndian(BigInteger value, int size)
@@ -188,7 +194,7 @@ final class AdbKeyMaterial {
 
     private static String pem(String type, byte[] bytes) {
         return "-----BEGIN " + type + "-----\n"
-                + Base64.getMimeEncoder(64, new byte[] {'\n'}).encodeToString(bytes)
+                + CompatIo.encodeBase64(bytes, 64)
                 + "\n-----END " + type + "-----\n";
     }
 

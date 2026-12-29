@@ -29,7 +29,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -198,6 +200,7 @@ private fun PermissionPromptBody(state: PermissionDialogUiState) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 ) {
                     ButtonSpinner(color = colors.primary)
                     Text(
@@ -239,19 +242,36 @@ private fun PermissionActions(importing: Boolean, replacing: Boolean, failed: Bo
             .padding(horizontal = NaruruCorners.promptInset)
             .padding(bottom = NaruruCorners.promptInset, top = 10.dp),
         content = {
-            OutlinedButton(
-                onClick = onConfirm,
-                shape = NaruruCorners.action,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(confirmLabel))
-            }
-            Button(
-                onClick = onDismiss,
-                shape = NaruruCorners.action,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(dismissLabel))
+            if (failed) {
+                Button(
+                    onClick = onConfirm,
+                    shape = NaruruCorners.action,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(confirmLabel))
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = NaruruCorners.action,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(dismissLabel))
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onConfirm,
+                    shape = NaruruCorners.action,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(confirmLabel))
+                }
+                Button(
+                    onClick = onDismiss,
+                    shape = NaruruCorners.action,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(dismissLabel))
+                }
             }
         },
     ) { buttons, constraints ->

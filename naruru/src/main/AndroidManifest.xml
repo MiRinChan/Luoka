@@ -15,11 +15,15 @@
 
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
-    <!-- Wireless pairing and root startup service notifications -->
+    <!-- Wireless pairing, watchdog and boot startup service notifications -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- Phone-local Wireless debugging discovery, pairing, TLS, and shell transport. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -115,7 +119,25 @@
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-enabled root service startup after boot or app update; stops when the startup attempt finishes" />
+                android:value="User-enabled privileged service startup after boot or app update; stops when the startup attempt finishes" />
+        </service>
+        <service
+            android:name=".WatchdogService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled watchdog that restarts Luoka if the privileged server exits unexpectedly" />
+        </service>
+        <service
+            android:name=".TvPairingAccessibilityService"
+            android:exported="false"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/tv_pairing_accessibility" />
         </service>
         <receiver android:name=".RootBootReceiver"
             android:directBootAware="true"

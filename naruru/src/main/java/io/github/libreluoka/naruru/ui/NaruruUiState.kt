@@ -3,17 +3,27 @@ package io.github.libreluoka.naruru.ui
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.ImageBitmap
+import io.github.libreluoka.naruru.AdbTcpPortMode
+import io.github.libreluoka.naruru.BackgroundReminderPolicy
+import io.github.libreluoka.naruru.BackgroundReminders
+import io.github.libreluoka.naruru.DEFAULT_ADB_TCP_PORT
+import io.github.libreluoka.naruru.LastStartMethod
+import io.github.libreluoka.naruru.PairingMode
 import io.github.libreluoka.naruru.scripts.ScriptUiSessionState
 
-/** Canonical computer-side start command; keep in sync with `start.sh` and `NaruruAssets`. */
+/** Canonical computer-side start command; keep in sync with `NaruruAssets`. */
 const val ADB_START_COMMAND =
-    "adb shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/files/start.sh --background --all"
+    "adb shell 'p=\$(pm path moe.shizuku.privileged.api | sed -n \"1s/^package://p\"); " +
+        "d=\$(dirname \"\$p\"); " +
+        "for b in \"\$d\"/lib/*/libluoka_starter.so; do [ -x \"\$b\" ] && exec \"\$b\" --background --all; done'"
 
-const val APP_VERSION_NAME = "0.2.3"
+private val BUILD_CODE_REGEX = Regex("""\bbuild=(\d+)""")
+
+const val APP_VERSION_NAME = "0.2.4"
 const val APP_PACKAGE_NAME = "moe.shizuku.privileged.api"
 
 /** Single-stack destinations navigated from Home. */
-enum class NavRoute { Home, Apps, Settings, ScriptDetail, ScriptUi }
+enum class NavRoute { Home, Apps, Settings, StartupDetails, AdbTcpDetails, ScriptDetail, ScriptUi }
 
 enum class ThemeMode { System, Dark, Light }
 
@@ -61,6 +71,9 @@ data class ServerStatusState(
             2000 -> ServerMode.Shell
             else -> ServerMode.Other
         }
+
+    val buildCode: Long
+        get() = BUILD_CODE_REGEX.find(diagnostics)?.groupValues?.get(1)?.toLongOrNull() ?: -1L
 }
 
 @Immutable
@@ -118,11 +131,38 @@ data class WirelessAdbState(
 internal enum class PairingStage { Notifications, Retry, Searching, Found, Busy, Paired }
 
 @Immutable
+data class SystemStatusState(
+    val isPrimaryUser: Boolean = true,
+    val isTvDevice: Boolean = false,
+    val supportsTlsWireless: Boolean = true,
+    val isIgnoringBatteryOptimizations: Boolean = true,
+    val notificationsEnabled: Boolean = true,
+    val startupChannelEnabled: Boolean = true,
+    val watchdogChannelEnabled: Boolean = true,
+    val isWifiConnected: Boolean = true,
+    val hasWriteSecureSettings: Boolean = false,
+    val currentAdbTcpPort: Int = -1,
+    val isWirelessDebuggingEnabled: Boolean = false,
+)
+
+@Immutable
 data class SettingsState(
     val themeMode: ThemeMode = ThemeMode.System,
     val dynamicColor: Boolean = true,
     val preferredMethod: StartMethod = StartMethod.Wireless,
     val rootAutoStart: Boolean = false,
+    val bootAutoStart: Boolean = rootAutoStart,
+    val lastStartMethod: LastStartMethod = LastStartMethod.None,
+    val lastBootResult: String = "",
+    val watchdogEnabled: Boolean = false,
+    val autoUpdateService: Boolean = false,
+    val adbTcpEnabled: Boolean = false,
+    val adbTcpPortMode: AdbTcpPortMode = AdbTcpPortMode.Default,
+    val adbTcpCustomPort: Int = DEFAULT_ADB_TCP_PORT,
+    val stopAfterBootAdbTcp: Boolean = false,
+    val disableWirelessAfterStart: Boolean = false,
+    val pairingMode: PairingMode = PairingMode.Notification,
+    val tvTcpPort: Int = DEFAULT_ADB_TCP_PORT,
 )
 
 @Immutable
@@ -157,6 +197,7 @@ data class NaruruUiState(
     val apps: List<AuthorizedAppItem> = emptyList(),
     val wireless: WirelessAdbState = WirelessAdbState(),
     val settings: SettingsState = SettingsState(),
+    val systemStatus: SystemStatusState = SystemStatusState(),
     val startupLog: String = "",
     val previousDiagnostics: String = "",
     val stopping: Boolean = false,
@@ -172,6 +213,15 @@ data class NaruruUiState(
     val scriptLogEntries: List<LogEntry> = emptyList(),
 ) {
     val totalItemCount: Int get() = apps.size + scripts.size
+    val backgroundReminders: BackgroundReminders
+        get() = BackgroundReminderPolicy.evaluate(
+            bootAutoStart = settings.bootAutoStart,
+            watchdogEnabled = settings.watchdogEnabled,
+            isIgnoringBatteryOptimizations = systemStatus.isIgnoringBatteryOptimizations,
+            areAppNotificationsEnabled = systemStatus.notificationsEnabled,
+            startupChannelEnabled = systemStatus.startupChannelEnabled,
+            watchdogChannelEnabled = systemStatus.watchdogChannelEnabled,
+        )
     val allowedCount: Int get() = apps.count { it.grant == GrantState.Allowed }
     val deniedCount: Int get() = apps.count { it.grant == GrantState.Denied }
     val undecidedCount: Int get() = apps.count { it.grant == GrantState.Undecided }
@@ -233,6 +283,25 @@ interface NaruruActions {
     fun importScript()
     fun setGrant(app: AuthorizedAppItem, allow: Boolean)
     fun setRootAutoStart(enabled: Boolean)
+    fun setBootAutoStart(enabled: Boolean) = setRootAutoStart(enabled)
+    fun setWatchdogEnabled(enabled: Boolean) = Unit
+    fun setAutoUpdateService(enabled: Boolean) = Unit
+    fun setAdbTcpEnabled(enabled: Boolean) = Unit
+    fun closeAdbTcpPortNow() = Unit
+    fun setAdbTcpPortMode(mode: AdbTcpPortMode) = Unit
+    fun setAdbTcpCustomPort(port: Int) = Unit
+    fun setStopAfterBootAdbTcp(enabled: Boolean) = Unit
+    fun setDisableWirelessAfterStart(enabled: Boolean) = Unit
+    fun setPairingMode(mode: PairingMode) = Unit
+    fun setTvTcpPort(port: Int, restartNow: Boolean) = Unit
+    fun pairWithCode(endpoint: String, code: String) = Unit
+    fun startDialogPairingDiscovery() = Unit
+    fun stopDialogPairingDiscovery() = Unit
+    fun openBatteryOptimizationSettings() = Unit
+    fun openNotificationChannelSettings() = Unit
+    fun openAccessibilitySettings() = Unit
+    fun openStartupDetails() = Unit
+    fun openAdbTcpDetails() = Unit
     fun stopServer(clear: Boolean)
 
     /** No-op actions for previews and tests. */

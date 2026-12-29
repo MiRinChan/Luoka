@@ -104,8 +104,8 @@ final class UserServiceTransactions {
         // The Shizuku API stores the component as a ComponentName Parcelable
         // (not a String), so we must read it as getParcelable first.
         String component = null;
-        android.content.ComponentName componentObj = args.getParcelable(
-                "shizuku:user-service-arg-component",
+        android.content.ComponentName componentObj = AndroidCompat.getParcelable(
+                args, "shizuku:user-service-arg-component",
                 android.content.ComponentName.class);
         if (componentObj != null) {
             component = componentObj.getPackageName() + "/"
@@ -283,7 +283,8 @@ final class UserServiceTransactions {
         String niceName = packageName + ":" + niceNameSuffix;
         String[] command = UserServiceLaunchCommand.build(
                 appProcessBin, niceName, token, packageName, className,
-                callingUid, callingUserId, serverAuthority, debuggable);
+                callingUid, callingUserId, serverAuthority, debuggable,
+                android.os.Build.VERSION.SDK_INT);
         String[] environment = {
                 // The package Context supplies the client class loader and JNI search path.
                 "CLASSPATH=" + serverDex,
@@ -339,8 +340,8 @@ final class UserServiceTransactions {
         boolean remove = !args.containsKey("shizuku:user-service-remove")
                 || args.getBoolean("shizuku:user-service-remove", true);
         String component = null;
-        android.content.ComponentName componentObj = args.getParcelable(
-                "shizuku:user-service-arg-component",
+        android.content.ComponentName componentObj = AndroidCompat.getParcelable(
+                args, "shizuku:user-service-arg-component",
                 android.content.ComponentName.class);
         if (componentObj != null) {
             component = componentObj.getPackageName() + "/"
@@ -403,17 +404,43 @@ final class UserServiceTransactions {
         }
     }
 
+    private static final java.util.Map<IBinder, IBinder.DeathRecipient> sConnectionDeaths =
+            new java.util.IdentityHashMap<>();
+
     private static void linkConnectionDeath(String token, IBinder connBinder) {
         final String deathToken = token;
-        try {
-            connBinder.linkToDeath(new IBinder.DeathRecipient() {
-                @Override
-                public void binderDied() {
-                    LibreLuokaHybridServer.sUserServices.connectionDied(deathToken, connBinder);
+        IBinder.DeathRecipient recipient = () -> {
+            unlinkConnectionDeath(connBinder);
+            LibreLuokaHybridServer.sUserServices.connectionDied(deathToken, connBinder);
+        };
+        synchronized (sConnectionDeaths) {
+            IBinder.DeathRecipient previous = sConnectionDeaths.put(connBinder, recipient);
+            if (previous != null) {
+                try {
+                    connBinder.unlinkToDeath(previous, 0);
+                } catch (RuntimeException ignored) {
                 }
-            }, 0);
+            }
+        }
+        try {
+            connBinder.linkToDeath(recipient, 0);
         } catch (android.os.RemoteException e) {
+            unlinkConnectionDeath(connBinder);
             LibreLuokaHybridServer.sUserServices.connectionDied(token, connBinder);
+        }
+    }
+
+    private static void unlinkConnectionDeath(IBinder connBinder) {
+        if (connBinder == null) return;
+        IBinder.DeathRecipient recipient;
+        synchronized (sConnectionDeaths) {
+            recipient = sConnectionDeaths.remove(connBinder);
+        }
+        if (recipient != null) {
+            try {
+                connBinder.unlinkToDeath(recipient, 0);
+            } catch (RuntimeException ignored) {
+            }
         }
     }
 
@@ -442,7 +469,7 @@ final class UserServiceTransactions {
         if (cleanup.service != null && UserServiceRetirementPolicy.isNormalExit(cleanup.reason)
                 && !LibreLuokaHybridServer.sUserServices.claimExit(cleanup)) return;
         try {
-            if (cleanup.process.process().isAlive()) {
+            if (ProcessCompat.isAlive(cleanup.process.process())) {
                 LibreLuokaHybridServer.log("retireUserService: terminating group="
                         + cleanup.process.id() + " reason=" + cleanup.reason);
             }
@@ -503,6 +530,7 @@ final class UserServiceTransactions {
             }
         }
         for (IBinder conn : cleanup.connections) {
+            unlinkConnectionDeath(conn);
             sendConnectionDied(conn);
         }
     }

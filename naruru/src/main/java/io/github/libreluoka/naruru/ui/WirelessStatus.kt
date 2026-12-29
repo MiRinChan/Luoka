@@ -25,6 +25,7 @@ internal enum class WirelessStatus(@get:StringRes val message: Int, val error: B
     StartFailed(R.string.wireless_start_failed, true),
     BackgroundFailed(R.string.wireless_background_failed, true),
     DiscoveryFailed(R.string.wireless_discovery_failed, true),
+    RequiresAndroid11(R.string.wireless_requires_android_11, true),
     Other(0);
 
     companion object {
@@ -49,6 +50,7 @@ internal enum class WirelessStatus(@get:StringRes val message: Int, val error: B
             raw.startsWith("Pairing failed:") -> PairFailed
             raw.startsWith("Wireless start failed:") -> StartFailed
             raw.startsWith("Cannot start background pairing:") -> BackgroundFailed
+            raw.startsWith("TLS Wireless debugging requires Android 11") -> RequiresAndroid11
             raw.startsWith("Wireless debugging discovery") ||
                 raw.startsWith("Android network service discovery") -> DiscoveryFailed
             else -> Other

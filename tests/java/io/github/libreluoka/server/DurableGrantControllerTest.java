@@ -19,7 +19,7 @@ public final class DurableGrantControllerTest {
 
     private static void testValidationRejectsInvalidRecordsBeforePersisting() throws Exception {
         Path path = Files.createTempDirectory("grant-controller-validate").resolve("grants.txt");
-        GrantPersistence persistence = new GrantPersistence(path);
+        GrantPersistence persistence = new GrantPersistence(path.toFile());
         GrantStore runtime = new GrantStore();
         DurableGrantController controller = new DurableGrantController(persistence, runtime);
 
@@ -50,7 +50,7 @@ public final class DurableGrantControllerTest {
 
     private static void testPersistenceFailureLeavesRuntimeUnchanged() throws Exception {
         Path path = Files.createTempDirectory("grant-controller").resolve("grants.txt");
-        GrantPersistence persistence = new GrantPersistence(path, (temporary, target) -> {
+        GrantPersistence persistence = new GrantPersistence(path.toFile(), (temporary, target) -> {
             throw new IOException("injected");
         });
         RecordingRuntime runtime = new RecordingRuntime();
@@ -68,7 +68,7 @@ public final class DurableGrantControllerTest {
 
     private static void testConcurrentReplacementsPublishOneMatchingSnapshot() throws Exception {
         Path path = Files.createTempDirectory("grant-controller").resolve("grants.txt");
-        GrantPersistence persistence = new GrantPersistence(path);
+        GrantPersistence persistence = new GrantPersistence(path.toFile());
         RecordingRuntime runtime = new RecordingRuntime();
         DurableGrantController controller = new DurableGrantController(persistence, runtime);
         CountDownLatch start = new CountDownLatch(1);

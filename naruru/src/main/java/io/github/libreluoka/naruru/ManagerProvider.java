@@ -34,7 +34,9 @@ public class ManagerProvider extends ContentProvider {
 
     @Override
     public boolean onCreate() {
-        ScriptBus.initialize(requireContext());
+        Context context = getContext();
+        if (context == null) return false;
+        ScriptBus.initialize(context);
         NaruruBridge.init();
         return true;
     }
@@ -125,7 +127,7 @@ public class ManagerProvider extends ContentProvider {
     }
 
     private static void signalLauncher(IBinder launcher) {
-        Parcel data = Parcel.obtain(launcher);
+        Parcel data = ApiCompat.obtainParcel(launcher);
         try {
             data.writeInterfaceToken("io.github.libreluoka.PermissionDialogLauncher");
             launcher.transact(IBinder.FIRST_CALL_TRANSACTION, data, null, IBinder.FLAG_ONEWAY);

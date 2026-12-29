@@ -3,6 +3,6 @@
     package="io.github.libreluoka.testclient"
     android:versionCode="1"
     android:versionName="0.1.0">
-    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="37" />
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="37" />
     <application />
 </manifest>

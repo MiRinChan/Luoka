@@ -13,7 +13,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -47,7 +49,11 @@ internal fun StartGuide(
                     GuideStep(1, R.string.guide_root_title) {
                         GuideBody(R.string.guide_root_body)
                         if (state.rootFailed) {
-                            Text(stringResource(R.string.guide_root_failed), color = MaterialTheme.colorScheme.error)
+                            Text(
+                                stringResource(R.string.guide_root_failed),
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
                         }
                         GuideButton(
                             when {
@@ -58,7 +64,10 @@ internal fun StartGuide(
                             ready, actions::startRoot,
                         )
                         if (state.rootFailed) {
-                            TextButton(onClick = { actions.setLogSheetVisible(true) }) {
+                            TextButton(
+                                onClick = { actions.setLogSheetVisible(true) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
                                 Text(stringResource(R.string.tools_diagnostics))
                             }
                         }
@@ -73,21 +82,41 @@ internal fun StartGuide(
                     }
                 }
                 StartMethod.Wireless -> {
+                    val tlsSupported = state.systemStatus.supportsTlsWireless
                     GuideStep(1, R.string.guide_wifi) {
-                        GuideBody(R.string.guide_wifi_body)
-                        GuideButton(R.string.guide_open_settings, ready, actions::openDeveloperOptions)
+                        if (!tlsSupported) {
+                            Text(
+                                stringResource(R.string.wireless_requires_android_11),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        } else {
+                            GuideBody(R.string.guide_wifi_body)
+                            GuideButton(R.string.guide_open_settings, ready, actions::openDeveloperOptions)
+                        }
                     }
                     GuideStep(2, R.string.guide_pair) {
-                        GuideBody(if (wireless.isPaired) R.string.guide_paired else R.string.guide_pair_body)
+                        GuideBody(
+                            when {
+                                wireless.isPaired -> R.string.guide_paired
+                                state.settings.pairingMode == io.github.libreluoka.naruru.PairingMode.Dialog ->
+                                    R.string.guide_pair_dialog_body
+                                else -> R.string.guide_pair_body
+                            },
+                        )
                         GuideButton(if (wireless.isPaired) R.string.guide_pair_again else R.string.wireless_pair_button,
-                            ready, onPair)
+                            ready && tlsSupported, onPair)
                     }
                     GuideStep(3, R.string.guide_launch) {
                         if (wireless.showProgressOrError) {
-                            Text(wireless.displayStatus(), color = if (wireless.statusIsError)
-                                MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                wireless.displayStatus(),
+                                color = if (wireless.statusIsError) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
                         }
-                        GuideButton(R.string.home_action_start, ready && wireless.isPaired, actions::startWireless)
+                        GuideButton(R.string.home_action_start, ready && tlsSupported && wireless.isPaired, actions::startWireless)
                     }
                 }
             }

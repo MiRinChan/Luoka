@@ -1,9 +1,7 @@
 package io.github.libreluoka.naruru.scripts
 
+import io.github.libreluoka.naruru.CompatIo
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 internal inline fun <T> File.readJsonOrNull(decode: (Any?) -> T): T? {
     if (!exists()) return null
@@ -18,14 +16,7 @@ internal inline fun <T> File.readJsonOrNull(decode: (Any?) -> T): T? {
 internal fun File.saveJson(value: Any?, limit: Int = Int.MAX_VALUE) {
     val bytes = ScriptJson.stringify(value).toByteArray()
     require(bytes.size <= limit) { "Script storage limit exceeded" }
-    parentFile!!.mkdirs()
-    val temp = File.createTempFile("script", ".tmp", parentFile)
-    try {
-        temp.writeBytes(bytes)
-        Files.move(temp.toPath(), toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-    } finally {
-        temp.delete()
-    }
+    CompatIo.writeAtomically(this, bytes, false)
 }
 
 class ScriptKvStore(private val rootDir: File) {
@@ -51,6 +42,6 @@ class ScriptKvStore(private val rootDir: File) {
     }
 
     @Synchronized fun clearForScript(id: String) {
-        Files.deleteIfExists(file(id).toPath())
+        CompatIo.deleteIfExists(file(id))
     }
 }

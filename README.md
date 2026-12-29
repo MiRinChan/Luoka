@@ -8,7 +8,7 @@ Luoka是Shizuku的净室实现，通过观察Shizuku API行为和其他App来重
 
 你可以在[`GitHub Release`](https://github.com/MiRinChan/Luoka/releases)下载到Luoka。
 
-你不能与Shizuku同时安装，因为此应用使用相同的包名。最低支持Android 16。
+你不能与Shizuku同时安装，因为此应用使用相同的包名。最低支持Android 7（API 24）。
 
 ## 为什么？
 

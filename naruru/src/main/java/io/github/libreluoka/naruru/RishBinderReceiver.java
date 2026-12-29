@@ -12,6 +12,11 @@ import android.util.Log;
 import io.github.libreluoka.naruru.scripts.ScriptBus;
 import rikka.shizuku.Shizuku;
 
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
 /**
  * Tokenless broadcast fallback for {@code rish} launches from unprivileged terminal apps
  * (such as Termux) running in standalone {@code app_process}, where API 37 denies both
@@ -29,6 +34,15 @@ public final class RishBinderReceiver extends BroadcastReceiver {
     static final String CALLBACK_DESCRIPTOR = "io.github.libreluoka.rish.IRishBinderCallback";
     static final int TRANSACTION_ON_BINDER = IBinder.FIRST_CALL_TRANSACTION;
 
+    private static final ExecutorService REPLY_EXECUTOR = new ThreadPoolExecutor(
+            0, 2, 15L, TimeUnit.SECONDS, new ArrayBlockingQueue<>(16),
+            r -> {
+                Thread t = new Thread(r, "rish-binder-reply");
+                t.setDaemon(true);
+                return t;
+            },
+            new ThreadPoolExecutor.DiscardPolicy());
+
     @Override
     public void onReceive(Context context, Intent intent) {
         if (context != null) ScriptBus.initialize(context);
@@ -44,20 +58,18 @@ public final class RishBinderReceiver extends BroadcastReceiver {
             return;
         }
 
-        // Run pingBinder() and the callback transact off the main thread to avoid blocking ANR timers.
+        // Run pingBinder() and the callback transact off the main thread with a bounded pool.
         PendingResult pending = goAsync();
-        Thread worker = new Thread(() -> {
-            try {
-                replyWithLiveBinder(callback);
-            } finally {
-                pending.finish();
-            }
-        }, "rish-binder-reply");
-        worker.setDaemon(true);
         try {
-            worker.start();
+            REPLY_EXECUTOR.execute(() -> {
+                try {
+                    replyWithLiveBinder(callback);
+                } finally {
+                    pending.finish();
+                }
+            });
         } catch (RuntimeException error) {
-            Log.w(TAG, "Cannot start rish binder reply worker", error);
+            Log.w(TAG, "Cannot schedule rish binder reply worker", error);
             pending.finish();
         }
     }

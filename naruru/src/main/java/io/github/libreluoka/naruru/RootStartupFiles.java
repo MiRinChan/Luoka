@@ -1,45 +1,52 @@
 package io.github.libreluoka.naruru;
 
+import java.io.File;
 import java.io.IOException;
-import java.nio.file.DirectoryStream;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.FileVisitResult;
-import java.nio.file.attribute.BasicFileAttributes;
+import java.security.SecureRandom;
 
 final class RootStartupFiles {
     // A previous process's root command can survive its manager for up to 25 seconds.
     static final long RETENTION_MILLIS = 120_000;
     private static final String PREFIX = "root-start-";
+    private static final SecureRandom RANDOM = new SecureRandom();
 
-    static Path create(Path files, long now) throws IOException {
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(files, PREFIX + "*")) {
-            for (Path entry : entries) {
-                long modified = Files.getLastModifiedTime(entry, LinkOption.NOFOLLOW_LINKS).toMillis();
-                if (now >= modified && now - modified >= RETENTION_MILLIS) remove(entry);
+    static File create(File files, long now) throws IOException {
+        if (files == null || !files.isDirectory()) {
+            throw new IOException("Startup files directory unavailable");
+        }
+        File[] entries = files.listFiles();
+        if (entries != null) {
+            for (File entry : entries) {
+                if (!entry.getName().startsWith(PREFIX)) continue;
+                long modified = entry.lastModified();
+                if (now >= modified && now - modified >= RETENTION_MILLIS) {
+                    remove(entry);
+                }
             }
         }
-        return Files.createTempDirectory(files, PREFIX);
+        for (int attempt = 0; attempt < 16; attempt++) {
+            long suffix = RANDOM.nextLong() & Long.MAX_VALUE;
+            File directory = new File(files, PREFIX + Long.toHexString(suffix));
+            if (directory.mkdir()) return directory;
+        }
+        throw new IOException("Cannot create root startup staging directory");
     }
 
-    static void remove(Path path) throws IOException {
-        // The default tree walk removes symlinks themselves and never visits their targets.
-        Files.walkFileTree(path, new SimpleFileVisitor<Path>() {
-            @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attributes)
-                    throws IOException {
-                Files.delete(file);
-                return FileVisitResult.CONTINUE;
+    static void remove(File path) throws IOException {
+        if (path == null || (!path.exists() && !CompatIo.isSymbolicLink(path))) return;
+        // Remove symlinks themselves without traversing into their targets.
+        if (path.isDirectory() && !CompatIo.isSymbolicLink(path)) {
+            File[] children = path.listFiles();
+            if (children == null) {
+                throw new IOException("Cannot list directory: " + path.getAbsolutePath());
             }
-
-            @Override public FileVisitResult postVisitDirectory(Path directory, IOException error)
-                    throws IOException {
-                if (error != null) throw error;
-                Files.delete(directory);
-                return FileVisitResult.CONTINUE;
+            for (File child : children) {
+                remove(child);
             }
-        });
+        }
+        if (!path.delete() && (path.exists() || CompatIo.isSymbolicLink(path))) {
+            throw new IOException("Cannot remove: " + path.getAbsolutePath());
+        }
     }
 
     private RootStartupFiles() {}

@@ -242,18 +242,6 @@ private fun WirelessDialogPreview() {
     }
 }
 
-@Preview(name = "ADB Dialog", showBackground = true, widthDp = 400)
-@Composable
-private fun AdbDialogPreview() {
-    NaruruTheme(dynamicColor = false) {
-        AdbCommandDialog(
-            command = ADB_START_COMMAND,
-            onCopy = {},
-            onDismiss = {},
-        )
-    }
-}
-
 @Preview(name = "Tablet", showBackground = true, widthDp = 1024, heightDp = 720)
 @Composable
 private fun HomeTabletPreview() {

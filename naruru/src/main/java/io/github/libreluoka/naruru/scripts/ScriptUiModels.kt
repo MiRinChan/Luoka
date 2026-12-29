@@ -104,7 +104,7 @@ object ScriptUiNodeParser {
                         ScriptUiNode.CopyButton(id, label, text)
                     }
                     "Image" -> ScriptUiNode.Image(str("src").takeIf(::asset) ?: continue, str("caption"),
-                        ((item["height_dp"] as? Number)?.toDouble()?.toInt() ?: 160).coerceIn(32, 480))
+                        (ScriptJson.numberValue(item["height_dp"])?.toInt() ?: 160).coerceIn(32, 480))
                     "Section" -> ScriptUiNode.Section(title)
                     "Text" -> ScriptUiNode.Text(str("text").takeIf { it.isNotEmpty() } ?: continue, str("style").ifEmpty { "body" }, flag("mono"))
                     "Switch" -> ScriptUiNode.Switch(id, title, flag("checked"), subtitle, enabled)
