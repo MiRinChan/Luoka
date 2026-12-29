@@ -258,8 +258,12 @@ class StartupPoliciesTest {
             BackgroundReminderPolicy.evaluate(true, false, false, true, true, false),
         )
         assertEquals(
-            BackgroundReminders(showBatteryWarning = false, showNotificationWarning = true),
+            BackgroundReminders(showBatteryWarning = false, showNotificationWarning = false),
             BackgroundReminderPolicy.evaluate(false, true, true, true, true, false),
+        )
+        assertEquals(
+            BackgroundReminders(showBatteryWarning = false, showNotificationWarning = true),
+            BackgroundReminderPolicy.evaluate(true, true, true, true, false, true),
         )
         assertEquals(
             BackgroundReminders(showBatteryWarning = false, showNotificationWarning = true),

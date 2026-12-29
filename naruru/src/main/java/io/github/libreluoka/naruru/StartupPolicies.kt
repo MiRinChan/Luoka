@@ -284,8 +284,7 @@ object BackgroundReminderPolicy {
             showBatteryWarning = anyBackgroundFeature && !isIgnoringBatteryOptimizations,
             showNotificationWarning = anyBackgroundFeature && (
                 !areAppNotificationsEnabled ||
-                    (bootAutoStart && !startupChannelEnabled) ||
-                    (watchdogEnabled && !watchdogChannelEnabled)
+                    (bootAutoStart && !startupChannelEnabled)
                 ),
         )
     }

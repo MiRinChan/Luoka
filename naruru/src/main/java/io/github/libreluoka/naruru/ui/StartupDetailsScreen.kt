@@ -153,8 +153,7 @@ fun StartupDetailsScreen(
     val colors = MaterialTheme.colorScheme
     val deviceSupported = sys.supportsTlsWireless || sys.isTvDevice
     val notificationsOk = sys.notificationsEnabled &&
-        (!settings.bootAutoStart || sys.startupChannelEnabled) &&
-        (!settings.watchdogEnabled || sys.watchdogChannelEnabled)
+        (!settings.bootAutoStart || sys.startupChannelEnabled)
     val needsWifi = settings.lastStartMethod == LastStartMethod.Adb &&
         sys.currentAdbTcpPort <= 0 && !sys.isTvDevice
 
