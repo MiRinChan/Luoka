@@ -122,12 +122,10 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.IO) {
             val settings = loadSettings()
             val system = readSystemStatus()
-            val adbCmd = NaruruAssets.getAdbStartCommand(appContext)
             withContext(Dispatchers.Main) {
                 uiState = uiState.copy(
                     settings = settings,
                     systemStatus = system,
-                    adbStartCommand = adbCmd,
                 )
             }
         }

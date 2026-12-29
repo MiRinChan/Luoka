@@ -11,16 +11,14 @@ import io.github.libreluoka.naruru.LastStartMethod
 import io.github.libreluoka.naruru.PairingMode
 import io.github.libreluoka.naruru.scripts.ScriptUiSessionState
 
-/** Canonical computer-side start command; keep in sync with `NaruruAssets`. */
-const val ADB_START_COMMAND =
-    "adb shell 'p=\$(pm path moe.shizuku.privileged.api | sed -n \"1s/^package://p\"); " +
-        "d=\$(dirname \"\$p\"); " +
-        "for b in \"\$d\"/lib/*/libluoka_starter.so; do [ -x \"\$b\" ] && exec \"\$b\" --background --all; done'"
-
 private val BUILD_CODE_REGEX = Regex("""\bbuild=(\d+)""")
 
-const val APP_VERSION_NAME = "0.2.6"
+const val APP_VERSION_NAME = "0.2.7"
 const val APP_PACKAGE_NAME = "moe.shizuku.privileged.api"
+
+// Resolve the installed base APK on the device. The starter defaults to background mode and --all.
+const val ADB_START_COMMAND =
+    "adb shell 'p=\$(pm path $APP_PACKAGE_NAME) && p=\${p#package:} && exec \${p%%/base.apk*}/lib/*/libluoka_starter.so'"
 
 /** Single-stack destinations navigated from Home. */
 enum class NavRoute { Home, Apps, Settings, StartupDetails, AdbTcpDetails, ScriptDetail, ScriptUi }
@@ -205,8 +203,6 @@ data class NaruruUiState(
     val rootFailed: Boolean = false,
     /** Startup and diagnostics sheet; kept here so ViewModel errors can open it. */
     val showLogSheet: Boolean = false,
-    /** Computer-side ADB start command displayed in the ADB command dialog. */
-    val adbStartCommand: String = ADB_START_COMMAND,
     val pendingScriptImport: PendingScriptImport? = null,
     val activeScriptUi: ScriptUiSessionState? = null,
     val scripts: List<ScriptItem> = emptyList(),

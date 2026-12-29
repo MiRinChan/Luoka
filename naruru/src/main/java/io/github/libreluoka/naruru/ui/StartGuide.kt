@@ -77,8 +77,8 @@ internal fun StartGuide(
                     GuideStep(1, R.string.guide_connect) { GuideBody(R.string.guide_connect_body) }
                     GuideStep(2, R.string.guide_command) {
                         GuideBody(R.string.guide_command_body)
-                        CodeBlock(state.adbStartCommand)
-                        CopyButton(stringResource(R.string.common_copy), { actions.copyText(state.adbStartCommand) })
+                        CodeBlock(ADB_START_COMMAND)
+                        CopyButton(stringResource(R.string.common_copy), { actions.copyText(ADB_START_COMMAND) })
                     }
                 }
                 StartMethod.Wireless -> {
