@@ -1,34 +1,50 @@
 # LibreLuoka
 
-Luoka让Android应用通过Shizuku API使用ADB或Root权限。你可以逐个授权，随时撤销，也可以在Luoka里运行自己的Python脚本。
+[English](README.en.md)
 
-[下载APK](https://github.com/MiRinChan/Luoka/releases) · [安装与使用](docs/usage.md) · [应用兼容性](docs/compatibility.md) · [编写脚本](tools/luoka-script/README.md)
+Luoka是Shizuku API的独立实现。应用通过它以ADB或Root身份调用系统接口。
 
-## 开始使用
+下载：[GitHub Releases](https://github.com/MiRinChan/Luoka/releases)
 
-当前预览版0.2.3支持Android 16和17。无线调试需要Wi-Fi，无需电脑。也可以用电脑上的ADB启动服务，或在已取得Root权限的设备上直接启动。
+反馈：[GitHub Issues](https://github.com/MiRinChan/Luoka/issues)
 
-1. 安装`naruru-release.apk`，打开Luoka。
-2. 选择启动方式，按屏幕提示启动服务。
-3. 打开支持Shizuku API的应用。当Luoka询问是否允许访问时，确认请求来自你信任的应用。
+## 用户指南
 
-授权后，应用可以用服务的权限执行命令。请只导入你信任的脚本。
+你可以使用无线调试、ADB授权或ROOT授权。
 
-## 已经安装了Shizuku？
+你不能与Shizuku同时安装，因为此应用使用相同的包名。最低支持Android 16。
 
-Luoka是独立实现的兼容项目，与Shizuku使用相同的应用ID。两者无法同时安装，签名不同也无法覆盖安装。切换前请保存需要的数据。卸载应用会删除它的本地数据。
+## 脚本
 
-部分应用依靠固定的管理器包名或权限名发现服务。Luoka保留这些标识以兼容现有客户端。支持的接口版本是Shizuku-API 13.1.5，目前不支持32位UserService。
+我们支持使用 Python 编写 Luoka 脚本。
 
-## 开发
+- [Luoka script](tools/luoka-script/README.md)：VS Code预览和打包工具
+- [脚本API](tools/luoka-script/API.md)
 
-- [Luoka script](tools/luoka-script/README.md)提供VS Code预览和命令行打包工具。[示例脚本](tools/luoka-script/examples/animation-scale)演示如何读取Android设置。
-- [构建与测试](docs/build.md)介绍如何编译管理器、服务端和测试客户端。
-- [贡献指南](CONTRIBUTING.md)说明代码来源规则、风格约定和提交要求。
-- [反馈问题](https://github.com/MiRinChan/Luoka/issues)时，请注明系统版本、启动方式和复现步骤。
+## 兼容性
+
+- Shizuku-API 13.1.5
+- 仅支持64位`UserService`
+
+已测试的软件：
+
+- Droid-ify 0.7.9
+- Hail 1.11.0
+- Language Selector 1.04
+- LibChecker 2.5.5.1
+- LogFox 2.1.10
+- Material Files 1.7.5
+- Mihon 0.21.3
+- SD Maid SE 2.3.0-rc0
+
+## 开发者指南
+
+- [构建与测试](docs/build.md)
+- [贡献指南](CONTRIBUTING.md)
+- [界面设计与验收规范](docs/design.md)
 
 ## 许可
 
-项目代码使用[GPLv3](LICENSE)（[非官方中文译本](LICENSE.SC)）。图标等美术作品的使用条件见[美术作品许可](LICENSE.artwork)。
+代码使用[GPLv3](LICENSE)（[非官方中文译本](LICENSE.SC)）。美术作品见[美术作品许可](LICENSE.artwork)。
 
-第三方组件保留各自的许可声明，包括[Shizuku-API](naruru/src/main/assets/licenses/Shizuku-API.txt)、[PocketPy](third_party/pocketpy/LICENSE)和[BoringSSL](naruru/src/main/assets/licenses/BoringSSL.txt)。
+第三方组件：[Shizuku-API](naruru/src/main/assets/licenses/Shizuku-API.txt)、[PocketPy](third_party/pocketpy/LICENSE)、[BoringSSL](naruru/src/main/assets/licenses/BoringSSL.txt)。
