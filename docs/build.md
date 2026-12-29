@@ -2,9 +2,13 @@
 
 ## 准备环境
 
-项目使用Nix管理开发环境，提供JDK 21、CMake、Ninja和Gradle 9.4.1。下文命令均在仓库根目录执行。
+开发环境使用Nix管理，提供JDK 21、CMake、Ninja和Gradle 9.4.1。下文命令均在仓库根目录执行。
 
-Android SDK需要安装SDK 37和NDK `29.0.14206865`。脚本读取`ANDROID_HOME`或`ANDROID_SDK_ROOT`，未设置时使用`$HOME/Android/Sdk`。直接运行Gradle时，也可以复制`local.properties.example`为`local.properties`并填写`sdk.dir`。
+Android SDK需要安装SDK 37和NDK `29.0.14206865`。
+
+脚本读取`ANDROID_HOME`或`ANDROID_SDK_ROOT`，未设置时使用`$HOME/Android/Sdk`。
+
+直接运行Gradle时，也可以复制`local.properties.example`为`local.properties`并填写`sdk.dir`。
 
 检查工具链：
 
