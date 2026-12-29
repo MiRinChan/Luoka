@@ -26,6 +26,12 @@ nix develop -c scripts/check-env.sh
 | 管理器JVM单元测试 | `nix develop -c ./gradlew :naruru:testDebugUnitTest` |
 | 隐藏API使用检查 | `nix develop -c scripts/check-hidden-api.sh` |
 
+运行全部主机测试前，先用`nix develop -c npm --prefix tools/luoka-script ci`安装扩展依赖。然后运行`nix develop -c scripts/test-all-host.sh`。脚本会重新构建本机运行器和TypeScript扩展，再执行测试。
+
+在空白的API 37模拟器上，用`scripts/device-test-remote-process-api37.sh <序列号> x86_64`验证远程进程。串行测试检查1000次启动后的资源回收。并发测试让16个进程各接受两个等待请求，同时检查超时、退出码和其他进程能否启动。服务端必须记录到至少33个同时等待的调用，结束后等待数必须归零。
+
+`scripts/device-test-start-api37.sh`和`scripts/device-test-offline-grants-api37.sh`使用相同参数，仅在专用的`LibreLuoka_R1_Debug`模拟器上运行。前者检查APK中的原生启动器，后者在管理器中模拟离线写入失败并检查重试结果。自动操作前先获取AAVM屏幕锁。
+
 提交前运行与改动相关的项目。测试的编写约定见[贡献指南](../CONTRIBUTING.md#测试)。
 
 ## 构建Debug APK

@@ -104,6 +104,7 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
     private val bootCount = Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
     val expectServer = bootCount >= 0 && NaruruBridge.getSetting(appContext, KEY_CONNECTED_BOOT, -1) == bootCount
 
+    private var grantRevision = 0L
     private val refreshSignal = Channel<Unit>(Channel.CONFLATED)
     private val iconCache = LruCache<String, ImageBitmap>(ICON_CACHE_ENTRIES)
     private val missingIcons: MutableSet<String> = Collections.synchronizedSet(HashSet())
@@ -309,8 +310,9 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
     suspend fun runRefreshLoop() {
         while (currentCoroutineContext().isActive) {
             val delayMs = try {
+                val revision = grantRevision
                 val snapshot = withContext(Dispatchers.IO) { readBackend() }
-                publish(snapshot)
+                publish(snapshot, revision)
                 if (snapshot.server.connected && !uiState.stopping && !uiState.wireless.busy &&
                     uiState.apps.none { it.applyState == GrantApplyState.Pending }
                 ) 1000L else REFRESH_INTERVAL_MS
@@ -415,7 +417,7 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---- State publication (main thread) ----
 
-    private fun publish(snapshot: BackendSnapshot) {
+    private fun publish(snapshot: BackendSnapshot, revision: Long) {
         val current = uiState
         val raw = snapshot.wireless
         var connect = current.wireless.connectEndpoint
@@ -472,7 +474,9 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
                 else -> current.previousDiagnostics
             },
             server = snapshot.server,
-            apps = if (snapshot.live === grants.liveApps) grants.overlay(snapshot.apps) else current.apps,
+            apps = if (revision == grantRevision && snapshot.live === grants.liveApps) {
+                grants.overlay(snapshot.apps)
+            } else current.apps,
             wireless = wireless,
             startupLog = snapshot.startupLog,
             rootStarting = rootStarting,
@@ -530,6 +534,7 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
     // ---- Grants ----
 
     fun setGrant(app: AuthorizedAppItem, allow: Boolean) {
+        grantRevision++
         val target = if (allow) GrantState.Allowed else GrantState.Denied
         if (!uiState.server.connected || grants.needsQueue(app.key)) {
             grants.edit(app, target)

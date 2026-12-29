@@ -43,6 +43,7 @@ class OfflineGrantSyncCoordinatorTest {
         store.save(listOf(app))
         OfflineGrantSyncCoordinator(
             store, executor, { refreshes++ }, { calls.add(clock); success }, { clock },
+            reportWriteFailure = { _, _ -> },
         )
     }
 
@@ -51,6 +52,25 @@ class OfflineGrantSyncCoordinatorTest {
     private fun queueDenial() {
         sync.edit(app, GrantState.Denied)
         writes.removeFirst().run()
+    }
+
+    @Test fun failedOfflineEditShowsPreviousStateAndCanBeRetried() {
+        val rows = sync.cachedApps(0) { true }
+        val obstacle = folder.newFolder("pending_offline_grants.json")
+        queueDenial()
+        val failed = sync.overlay(rows).single()
+        assertEquals(GrantState.Allowed, failed.grant)
+        assertEquals(GrantApplyState.Error, failed.applyState)
+        sync.status(true)
+        sync.scan(allowed)
+        assertTrue(calls.isEmpty())
+        assertTrue(sync.needsQueue(app.key))
+        check(obstacle.delete())
+        queueDenial()
+        sync.scan(allowed)
+        assertEquals(listOf(0L), calls)
+        sync.scan(denied)
+        assertEquals(GrantApplyState.Idle, sync.overlay(sync.liveApps!!).single().applyState)
     }
 
     @Test fun failedStaleAndEmptyScansPreservePendingDenial() {

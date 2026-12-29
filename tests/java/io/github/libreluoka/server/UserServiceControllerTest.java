@@ -635,8 +635,12 @@ public final class UserServiceControllerTest {
                             == UserServiceController.ReservationKind.ALIVE,
                     "work profile must join the shared service");
 
+            List<String> unlinked = new ArrayList<>();
+            controller.trackDeathLink(created.token, ownerConnection, () -> unlinked.add("owner"));
+            controller.trackDeathLink(created.token, workConnection, () -> unlinked.add("work"));
             check(controller.revokeOwner(10, 1012345) == 1,
                     "work-profile revoke must remove its participant");
+            check(unlinked.equals(List.of("work")), "only the revoked link must be removed");
             check(controller.state(created.token) == UserServiceController.State.ALIVE,
                     "work-profile revoke must preserve another authorized participant");
             check(retired.isEmpty(),
@@ -648,6 +652,7 @@ public final class UserServiceControllerTest {
                     "last participant revoke must be recorded");
             check(controller.state(created.token) == null && retired.size() == 1,
                     "last participant revoke must retire the shared service");
+            check(unlinked.equals(List.of("work", "owner")), "last link not removed");
             check(retired.get(0).connections.isEmpty(),
                     "revoked participants must not remain in cleanup callbacks");
             check(retired.get(0).reason
@@ -933,14 +938,21 @@ public final class UserServiceControllerTest {
                     "disconnect on missing key must return false");
 
             controller.reserve(key, "exist-1", 1, true, false, connection);
+            List<String> unlinked = new ArrayList<>();
+            controller.trackDeathLink("exist-1", connection, () -> unlinked.add("original"));
+            controller.trackDeathLink("exist-1", connection, () -> unlinked.add("duplicate"));
             check(controller.disconnect(key, connection),
                     "disconnect on existing key must return true");
+            check(unlinked.equals(List.of("duplicate")), "disconnect must keep owner tracking");
             check(controller.disconnect(key, null),
                     "disconnect with null callback on existing key must return true");
             check(controller.remove(key),
                     "remove on existing key must return true");
             check(retired.size() == 1 && retired.get(0).connections.isEmpty(),
                     "disconnected callback must be absent from removal snapshot");
+            controller.trackDeathLink("exist-1", connection, () -> unlinked.add("late"));
+            check(unlinked.equals(List.of("duplicate", "original", "late")),
+                    "retired service must release disconnected and late links");
             check(!controller.remove(key),
                     "remove after removal must return false");
             check(!controller.disconnect(key, connection),

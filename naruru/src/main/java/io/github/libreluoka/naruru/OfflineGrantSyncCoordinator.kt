@@ -19,6 +19,9 @@ internal class OfflineGrantSyncCoordinator(
     private val dispatch: (PendingOfflineGrant) -> Boolean,
     private val now: () -> Long = SystemClock::uptimeMillis,
     private val retryScan: () -> Unit = refresh,
+    private val reportWriteFailure: (String, Exception) -> Unit = { pkg, failure ->
+        Log.e("OfflineGrants", "Failed to persist grant for $pkg", failure)
+    },
 ) {
     constructor(app: Context) : this(
         CachedAppsStore(app.filesDir), NaruruBridge.backendExecutor,
@@ -44,15 +47,20 @@ internal class OfflineGrantSyncCoordinator(
     private val queued = mutableMapOf<String, Edit>()
     private var pending = emptyMap<String, GrantState>()
     private var errors = emptySet<String>()
+    private val writeFailures = mutableSetOf<String>()
 
     @Volatile var liveApps: List<AuthorizedAppItem>? = null
         private set
 
     fun cachedApps(userId: Int, installed: (String) -> Boolean) = store.visibleApps(userId, installed)
 
-    @Synchronized fun needsQueue(key: String) = liveApps == null || key in queued || key in pending
+    @Synchronized fun needsQueue(key: String) =
+        liveApps == null || key in queued || key in pending || key in writeFailures
 
     @Synchronized fun overlay(rows: List<AuthorizedAppItem>) = rows.map { app ->
+        if (app.key in writeFailures && app.key !in queued) {
+            return@map app.copy(grant = pending[app.key] ?: app.grant, applyState = GrantApplyState.Error)
+        }
         val target = queued[app.key]?.grant ?: pending[app.key] ?: return@map app
         when {
             liveApps == null -> app.copy(grant = target, applyState = GrantApplyState.Idle)
@@ -71,17 +79,20 @@ internal class OfflineGrantSyncCoordinator(
                 synchronized(this) {
                     pending = pending + (app.key to grant)
                     errors = errors - app.key
-                }
-                if (connected) {
-                    scanFailures = 0
-                    refresh()
+                    writeFailures.remove(app.key)
                 }
             } catch (failure: Exception) {
-                Log.e("OfflineGrants", "Failed to persist grant for ${app.packageName}", failure)
+                synchronized(this) { writeFailures.add(app.key) }
+                reportWriteFailure(app.packageName, failure)
+                return@execute
             } finally {
                 synchronized(this) {
                     if (queued[app.key]?.revision == edit.revision) queued.remove(app.key)
                 }
+            }
+            if (connected) {
+                scanFailures = 0
+                refresh()
             }
         }
     }

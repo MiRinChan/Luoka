@@ -52,8 +52,8 @@ start_server() {
 }
 
 wait_for_logcat() {
-  local marker="$1" timeout="${2:-30}" attempt
-  for attempt in $(seq 1 "$timeout"); do
+  local marker="$1" timeout="${2:-30}"
+  for _ in $(seq 1 "$timeout"); do
     if adb -s "$device" logcat -d -v brief | tr -d '\r' | grep -F "$marker" >/dev/null; then
       return 0
     fi
@@ -69,8 +69,8 @@ server_log_lines() {
 }
 
 wait_for_server_log_after() {
-  local marker="$1" before="$2" timeout="${3:-30}" attempt count
-  for attempt in $(seq 1 "$timeout"); do
+  local marker="$1" before="$2" timeout="${3:-30}" count
+  for _ in $(seq 1 "$timeout"); do
     count="$(adb -s "$device" shell cat "$server_log" 2>/dev/null | tr -d '\r' \
       | awk -v marker="$marker" -v before="$before" \
         'NR > before && index($0, marker) > 0 { count++ } END { print count + 0 }')"
@@ -81,8 +81,8 @@ wait_for_server_log_after() {
 }
 
 wait_for_descendant_pid() {
-  local attempt pid
-  for attempt in $(seq 1 20); do
+  local pid
+  for _ in $(seq 1 20); do
     pid="$(adb -s "$device" shell cat "$descendant_file" 2>/dev/null | tr -d '\r\n')"
     if [[ "$pid" =~ ^[0-9]+$ ]]; then printf '%s\n' "$pid"; return 0; fi
     sleep 1
@@ -96,8 +96,8 @@ latest_root_pid() {
 }
 
 wait_for_pid_gone() {
-  local pid="$1" attempt
-  for attempt in $(seq 1 20); do
+  local pid="$1"
+  for _ in $(seq 1 20); do
     if adb -s "$device" shell "test ! -d /proc/$pid"; then return 0; fi
     sleep 1
   done
@@ -180,7 +180,7 @@ stress_fd_after=""
 stress_threads_after=""
 stress_spools_after=""
 stress_launchers=""
-for attempt in $(seq 1 240); do
+for _ in $(seq 1 240); do
   stress_natural_count="$(adb -s "$device" shell cat "$server_log" | tr -d '\r' \
     | grep -Fc 'remote process cleanup reason=natural' || true)"
   stress_tracked="$(adb -s "$device" shell cat "$server_log" | tr -d '\r' \
@@ -208,6 +208,25 @@ done
   || fail "RemoteProcess created a temporary output spool"
 [[ "$stress_launchers" -eq 0 ]] || fail "short process launchers remained alive"
 echo "REMOTE_PROCESS_STRESS PASS fd=$stress_fd_before:$stress_fd_after threads=$stress_threads_before:$stress_threads_after"
+
+launch_probe remote-process-concurrent
+for _ in $(seq 1 40); do
+  result="$(adb -s "$device" logcat -d -s LibreLuokaClient:I '*:S' |
+    awk -v id="run=$run_id" '/REMOTE_PROCESS_CONCURRENT/ && index($0,id) {print}')"
+  if [[ "$result" == *"FAIL"* ]]; then
+    adb -s "$device" logcat -d -s LibreLuokaClient:I '*:S' | tail -30 >&2
+    fail "$result"
+  fi
+  [[ "$result" == *"REMOTE_PROCESS_CONCURRENT PASS count=32 "* ]] && break
+  sleep 1
+done
+[[ "$result" == *"REMOTE_PROCESS_CONCURRENT PASS count=32 "* ]] || fail "concurrent waits hung"
+echo "$result"
+summary="$(manager diagnostics | awk '/^server pid=/ && !seen++ {print}' | tr -d '\r')"
+[[ "$summary" =~ processWaits=0[[:space:]]peakProcessWaits=([0-9]+) ]] ||
+  fail "wait accounting did not drain: $summary"
+(( BASH_REMATCH[1] >= 33 )) || fail "waits did not overlap the control call: $summary"
+echo "$summary"
 
 launch_probe remote-process-immediate
 wait_for_logcat "REMOTE_PROCESS_IMMEDIATE_CALLBACK PASS run=$run_id"

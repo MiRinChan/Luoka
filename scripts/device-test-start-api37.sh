@@ -12,11 +12,9 @@ abi="$2"
 source scripts/device-test-lib.sh
 device_test_preflight "$device"
 
-app_files="/storage/emulated/0/Android/data/moe.shizuku.privileged.api/files"
-start_script="$app_files/start.sh"
+manager_package=moe.shizuku.privileged.api
 pid_file="/data/local/tmp/libreluoka_server.pid"
 lock_dir="/data/local/tmp/libreluoka_server.lock"
-server_log="/data/local/tmp/libreluoka_server.log"
 work_dir="build/start-api37-$(date -u +%Y%m%dT%H%M%SZ)"
 original_adbd_uid=""
 server_pid=""
@@ -106,7 +104,7 @@ cleanup() {
       wait_for_adbd_uid 0 >/dev/null 2>&1 || { status=1; cleanup_failed=1; }
     fi
     stop_all_servers
-    adb -s "$device" shell rm -rf "$lock_dir" "$app_files" >/dev/null 2>&1 || { status=1; cleanup_failed=1; }
+    adb -s "$device" shell rm -rf "$lock_dir" >/dev/null 2>&1 || { status=1; cleanup_failed=1; }
     adb -s "$device" shell rm -f "$pid_file" /data/local/tmp/start-r8-*.log \
       /data/local/tmp/start-r8-*.status >/dev/null 2>&1 || { status=1; cleanup_failed=1; }
     device_state_restore 0 "$cleanup_failed" defer || { status=1; cleanup_failed=1; }
@@ -139,8 +137,7 @@ original_adbd_uid="$(adbd_uid)"
   exit 1
 }
 if adb -s "$device" shell test -e "$pid_file" ||
-    adb -s "$device" shell test -e "$lock_dir" ||
-    adb -s "$device" shell test -e "$app_files"; then
+    adb -s "$device" shell test -e "$lock_dir"; then
   echo "FAIL: dedicated startup fixture paths are not empty" >&2
   exit 1
 fi
@@ -148,24 +145,40 @@ fi
 device_state_begin "$device"
 trap cleanup EXIT INT TERM
 
-scripts/build-hybrid.sh "$abi"
-adb -s "$device" shell mkdir -p "$app_files/server/$abi"
-adb -s "$device" push naruru/src/main/assets/start.sh "$start_script" >/dev/null
-printf '%s\n' "$abi" >"$work_dir/hybrid_abi"
-adb -s "$device" push "$work_dir/hybrid_abi" "$app_files/hybrid_abi" >/dev/null
-adb -s "$device" push build/hybrid/classes.dex "$app_files/libreluoka_hybrid.dex" >/dev/null
-adb -s "$device" push build/server-"$abi"/liblibreluoka_server_jni.so \
-  "$app_files/server/$abi/liblibreluoka_server_jni.so" >/dev/null
-adb -s "$device" push build/server-"$abi"/libreluoka_process_launcher \
-  "$app_files/server/$abi/libreluoka_process_launcher" >/dev/null
-adb -s "$device" shell chmod 0755 "$start_script"
+device_state_snapshot_package "$device" "$manager_package"
+gradle_cmd -Pluoka.abis="$abi" :naruru:assembleDebug
+install_replace_or_reinstall "$device" "$manager_package" naruru/build/outputs/apk/debug/naruru-debug.apk
+base="$(adb -s "$device" shell pm path "$manager_package" | tr -d '\r' | sed -n '1s/^package://p')"
+[[ "$base" == /*/base.apk ]]
+starter="$(adb -s "$device" shell "ls '${base%/*}'/lib/*/libluoka_starter.so" | tr -d '\r')"
+[[ "$starter" == /* && "$starter" != *$'\n'* ]]
+adb -s "$device" shell test -x "$starter"
+
+# Failure to publish identity must not leave a running but unmanageable server.
+adb -s "$device" shell mkdir "$pid_file"
+status=0
+adb -s "$device" shell "$starter" >"$work_dir/metadata.log" 2>&1 || status=$?
+adb -s "$device" shell rmdir "$pid_file"
+[[ "$status" == 3 ]] && grep -Fq 'could not record background process identity' "$work_dir/metadata.log" ||
+  { cat "$work_dir/metadata.log" >&2; exit 1; }
+assert_no_server
+echo "START_METADATA_FAILURE PASS"
+
+# Force the readiness deadline before the first poll.
+status=0
+adb -s "$device" shell "LUOKA_STARTER_TIMEOUT_TICKS=0 '$starter'" >"$work_dir/timeout.log" 2>&1 || status=$?
+[[ "$status" == 7 ]] && grep -Fq 'readiness timed out' "$work_dir/timeout.log" ||
+  { cat "$work_dir/timeout.log" >&2; exit 1; }
+assert_no_server
+if adb -s "$device" shell test -e "$pid_file"; then exit 1; fi
+echo "START_TIMEOUT PASS"
 
 # Eight simultaneous shell starts may reuse the winner or report lock contention.
 host_jobs=()
 for i in $(seq 1 8); do
   (
     set +e
-    adb -s "$device" shell sh "$start_script" --background --all \
+    adb -s "$device" shell "$starter" --if-stopped \
       >"$work_dir/concurrent-$i.log" 2>&1
     printf '%s\n' "$?" >"$work_dir/concurrent-$i.status"
   ) &
@@ -197,8 +210,8 @@ if adb -s "$device" shell test -e "$lock_dir"; then
 fi
 echo "START_CONCURRENT PASS pid=$concurrent_pid successes=$successes"
 
-# A repeated start must reuse the exact process identity.
-adb -s "$device" shell sh "$start_script" --background --all \
+# Only an automatic start must reuse the exact process identity.
+adb -s "$device" shell "$starter" --if-stopped \
   >"$work_dir/reuse.log" 2>&1
 assert_one_server 2000
 [[ "$server_pid" == "$concurrent_pid" ]] || {
@@ -207,12 +220,17 @@ assert_one_server 2000
 }
 echo "START_SAME_MODE_REUSE PASS pid=$server_pid"
 
+adb -s "$device" shell "$starter" >"$work_dir/explicit.log" 2>&1
+assert_one_server 2000
+[[ "$server_pid" != "$concurrent_pid" ]] || { echo "explicit start reused server" >&2; exit 1; }
+echo "START_EXPLICIT_REPLACE PASS pid=$server_pid"
+
 # A dead lock owner must not block a fresh start.
-adb -s "$device" shell sh "$start_script" --stop >"$work_dir/stop-shell.log" 2>&1
+adb -s "$device" shell "$starter" --stop >"$work_dir/stop-shell.log" 2>&1
 assert_no_server
 adb -s "$device" shell mkdir "$lock_dir"
 adb -s "$device" shell "echo '999999 1' > '$lock_dir/owner'"
-adb -s "$device" shell sh "$start_script" --background --all \
+adb -s "$device" shell "$starter" --background --all \
   >"$work_dir/stale-lock.log" 2>&1
 assert_one_server 2000
 if adb -s "$device" shell test -e "$lock_dir"; then
@@ -223,7 +241,7 @@ echo "START_STALE_LOCK_RECOVERY PASS pid=$server_pid"
 
 # Root may replace a live shell server without restarting adbd.
 shell_pid="$server_pid"
-adb -s "$device" shell su 0 sh "$start_script" --background --all \
+adb -s "$device" shell su 0 "$starter" --background --all \
   >"$work_dir/shell-to-root.log" 2>&1
 rg -Fq "Switching server uid from 2000 to 0" "$work_dir/shell-to-root.log"
 assert_one_server 0
@@ -231,22 +249,22 @@ root_pid="$server_pid"
 [[ "$root_pid" != "$shell_pid" ]] || { echo "FAIL: root reused shell pid" >&2; exit 1; }
 echo "START_SHELL_TO_ROOT PASS shell=$shell_pid root=$root_pid"
 
-adb -s "$device" shell su 0 sh "$start_script" --background --all \
+adb -s "$device" shell su 0 "$starter" --if-stopped \
   >"$work_dir/root-reuse.log" 2>&1
 assert_one_server 0
 [[ "$server_pid" == "$root_pid" ]] || { echo "FAIL: root repeat replaced server" >&2; exit 1; }
 echo "START_ROOT_REUSE PASS pid=$server_pid"
 
 # Root performs an explicit handoff before shell starts the next instance.
-adb -s "$device" shell su 0 sh "$start_script" --stop --handoff-shell \
+adb -s "$device" shell su 0 "$starter" --stop --handoff-shell \
   >"$work_dir/root-handoff.log" 2>&1
 rg -Fq "Deployment state prepared for uid=2000" "$work_dir/root-handoff.log"
 assert_no_server
-adb -s "$device" shell sh "$start_script" --background --all \
+adb -s "$device" shell "$starter" --background --all \
   >"$work_dir/root-to-shell.log" 2>&1
 assert_one_server 2000
 echo "START_ROOT_TO_SHELL PASS root=$root_pid shell=$server_pid"
 
-adb -s "$device" shell sh "$start_script" --stop >"$work_dir/final-stop.log" 2>&1
+adb -s "$device" shell "$starter" --stop >"$work_dir/final-stop.log" 2>&1
 assert_no_server
 echo "START_API37 PASS"

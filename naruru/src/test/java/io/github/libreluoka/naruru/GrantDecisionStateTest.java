@@ -3,7 +3,6 @@ package io.github.libreluoka.naruru;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -12,17 +11,26 @@ public class GrantDecisionStateTest {
     private static final int UID = 10_123;
 
     @Test
-    public void pendingDecisionRejectsConcurrentChoice() {
+    public void latestTapSupersedesQueuedAndInFlightDecisions() {
         GrantDecisionState state = new GrantDecisionState();
+        GrantDecisionState.Attempt first = state.begin(UID, GrantDecisionState.VALUE_ALLOWED);
+        GrantDecisionState.Attempt second = state.begin(UID, GrantDecisionState.VALUE_DENIED);
+        GrantDecisionState.Attempt last = state.begin(UID, GrantDecisionState.VALUE_ALLOWED);
+        assertFalse(state.isPending(first));
+        assertFalse(state.isPending(second));
+        assertTrue(state.isPending(last));
+        assertFalse(state.complete(first, true));
+        assertFalse(state.complete(second, false));
+        assertTrue(state.complete(last, true));
 
-        GrantDecisionState.Attempt attempt =
-                state.begin(UID, GrantDecisionState.VALUE_ALLOWED);
-
-        assertNotNull(attempt);
-        assertNull(state.begin(UID, GrantDecisionState.VALUE_DENIED));
-        GrantDecisionState.Snapshot snapshot = state.snapshot(UID);
-        assertEquals(GrantDecisionState.STATUS_PENDING, snapshot.status);
-        assertEquals(GrantDecisionState.VALUE_ALLOWED, snapshot.value);
+        // A successful write may still be waiting for the next server scan.
+        GrantDecisionState.Attempt reverse = state.begin(UID, GrantDecisionState.VALUE_DENIED);
+        state.reconcile(UID, GrantDecisionState.VALUE_ALLOWED);
+        assertTrue(state.isPending(reverse));
+        assertEquals(GrantDecisionState.VALUE_DENIED, state.snapshot(UID).value);
+        assertTrue(state.complete(reverse, true));
+        state.reconcile(UID, GrantDecisionState.VALUE_DENIED);
+        assertEquals(GrantDecisionState.STATUS_IDLE, state.snapshot(UID).status);
     }
 
     @Test

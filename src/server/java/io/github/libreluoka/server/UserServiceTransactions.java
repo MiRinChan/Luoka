@@ -404,44 +404,22 @@ final class UserServiceTransactions {
         }
     }
 
-    private static final java.util.Map<IBinder, IBinder.DeathRecipient> sConnectionDeaths =
-            new java.util.IdentityHashMap<>();
-
     private static void linkConnectionDeath(String token, IBinder connBinder) {
-        final String deathToken = token;
-        IBinder.DeathRecipient recipient = () -> {
-            unlinkConnectionDeath(connBinder);
-            LibreLuokaHybridServer.sUserServices.connectionDied(deathToken, connBinder);
-        };
-        synchronized (sConnectionDeaths) {
-            IBinder.DeathRecipient previous = sConnectionDeaths.put(connBinder, recipient);
-            if (previous != null) {
-                try {
-                    connBinder.unlinkToDeath(previous, 0);
-                } catch (RuntimeException ignored) {
-                }
-            }
-        }
+        IBinder.DeathRecipient recipient = () ->
+                LibreLuokaHybridServer.sUserServices.connectionDied(token, connBinder);
         try {
             connBinder.linkToDeath(recipient, 0);
         } catch (android.os.RemoteException e) {
-            unlinkConnectionDeath(connBinder);
             LibreLuokaHybridServer.sUserServices.connectionDied(token, connBinder);
+            return;
         }
-    }
-
-    private static void unlinkConnectionDeath(IBinder connBinder) {
-        if (connBinder == null) return;
-        IBinder.DeathRecipient recipient;
-        synchronized (sConnectionDeaths) {
-            recipient = sConnectionDeaths.remove(connBinder);
-        }
-        if (recipient != null) {
+        LibreLuokaHybridServer.sUserServices.trackDeathLink(token, connBinder, () -> {
             try {
                 connBinder.unlinkToDeath(recipient, 0);
-            } catch (RuntimeException ignored) {
+            } catch (java.util.NoSuchElementException ignored) {
+                // The client died while the service was retiring.
             }
-        }
+        });
     }
 
     private static boolean sendUserServiceDestroy(IBinder serviceBinder) {
@@ -530,7 +508,6 @@ final class UserServiceTransactions {
             }
         }
         for (IBinder conn : cleanup.connections) {
-            unlinkConnectionDeath(conn);
             sendConnectionDied(conn);
         }
     }

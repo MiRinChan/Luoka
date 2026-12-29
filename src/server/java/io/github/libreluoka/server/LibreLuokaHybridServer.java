@@ -519,6 +519,7 @@ public class LibreLuokaHybridServer {
                 + " clients=" + sClientRegistry.size()
                 + " pendingPermissions=" + sPermissionRequestLimiter.size()
                 + " remoteProcesses=" + sRemoteProcesses.size()
+                + " " + RemoteProcessBinder.WAITS.diagnostics()
                 + " completedRemoteEndpoints=" + sRemoteProcesses.completedSize()
                 + " userServices=" + sUserServices.size()
                 + " memoryBytes={used=" + (runtime.totalMemory() - runtime.freeMemory())

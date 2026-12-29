@@ -11,6 +11,7 @@ pkg_src="src/server/java/io/github/libreluoka/server"
 pkg_test="tests/java/io/github/libreluoka/server"
 
 javac --release 11 -d "$out" \
+  "$pkg_src/BinderWaitPool.java" \
   "$pkg_src/BoundedSerialExecutor.java" \
   "$pkg_src/ClientAccessPolicy.java" \
   "$pkg_src/ClientGrantState.java" \
@@ -39,6 +40,7 @@ javac --release 11 -d "$out" \
   "$pkg_src/UserServiceLaunchCommand.java" \
   "$pkg_src/UserServiceController.java" \
   "$pkg_src/UserServiceRetirementPolicy.java" \
+  "$pkg_test/BinderWaitPoolTest.java" \
   "$pkg_test/BoundedSerialExecutorTest.java" \
   "$pkg_test/ClientAccessPolicyTest.java" \
   "$pkg_test/ClientGrantStateTest.java" \
@@ -66,6 +68,7 @@ javac --release 11 -d "$out" \
   "$pkg_test/UserServiceRetirementPolicyTest.java"
 
 for test_class in \
+  BinderWaitPoolTest \
   BoundedSerialExecutorTest \
   ClientAccessPolicyTest \
   ClientGrantStateTest \

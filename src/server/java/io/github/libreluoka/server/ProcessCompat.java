@@ -25,8 +25,14 @@ final class ProcessCompat {
         }
     }
 
+    // Polling and reading an exit code never occupy a blocking Binder wait slot.
+    static boolean mayBlock(Process process, long timeout) {
+        return timeout > 0 && isAlive(process);
+    }
+
     static boolean waitFor(Process process, long timeout, TimeUnit unit)
             throws InterruptedException {
+        if (timeout <= 0) return !isAlive(process);
         if (WAIT_FOR_TIMEOUT != null) {
             try {
                 return (Boolean) WAIT_FOR_TIMEOUT.invoke(process, timeout, unit);

@@ -106,8 +106,6 @@
     <string name="app_status_denied">已拒绝</string>
     <string name="app_status_undecided">未决定</string>
     <string name="app_status_not_requested">未请求</string>
-    <string name="app_status_applying">正在应用…</string>
-    <string name="app_status_updating">正在更新…</string>
     <string name="app_status_failed">更新失败</string>
     <string name="app_uid">UID %1$d</string>
     <string name="app_user">用户 %1$d</string>

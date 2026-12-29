@@ -150,12 +150,16 @@ internal class CachedAppsStore(rootDir: File) {
     }
 
     private fun savePending(items: List<PendingOfflineGrant>) {
-        cachedPending = items
-        cachedRows = null
         if (items.isEmpty()) {
             check(pendingFile.delete() || !pendingFile.exists())
-            return
+        } else {
+            writePending(items)
         }
+        cachedPending = items
+        cachedRows = null
+    }
+
+    private fun writePending(items: List<PendingOfflineGrant>) {
         pendingFile.saveJson(items.map { item ->
             mapOf(
                 "key" to item.key,

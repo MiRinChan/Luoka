@@ -9,12 +9,16 @@ import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import rikka.shizuku.Shizuku;
+import rikka.shizuku.ShizukuRemoteProcess;
 
 final class RemoteProcessProbe {
     private static final String TAG = "LibreLuokaClient";
@@ -113,6 +117,93 @@ final class RemoteProcessProbe {
                 Log.e(TAG, "REMOTE_PROCESS_LIFECYCLE FAIL run=" + safeRun(runId), error);
             }
         }, "remote-process-lifecycle-probe").start();
+    }
+
+    private static ShizukuRemoteProcess openProcess(String script) throws Exception {
+        Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeStrongBinder(start(new String[]{"sh", "-c", script}));
+            parcel.setDataPosition(0);
+            return ShizukuRemoteProcess.CREATOR.createFromParcel(parcel);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    static void runConcurrentWaits(String runId) {
+        new Thread(() -> {
+            final int count = 32;
+            ExecutorService pool = Executors.newFixedThreadPool(count + 1);
+            List<ShizukuRemoteProcess> children = new ArrayList<>();
+            List<java.io.OutputStream> inputs = new ArrayList<>();
+            List<Future<Integer>> waits = new ArrayList<>();
+            CountDownLatch ready = new CountDownLatch(count);
+            CountDownLatch start = new CountDownLatch(1);
+            try {
+                for (int i = 0; i < count / 2; ++i) {
+                    ShizukuRemoteProcess child = openProcess("read line; exit " + (20 + i));
+                    children.add(child);
+                    inputs.add(child.getOutputStream());
+                    // Two callers on each endpoint, using the actual API 13 client.
+                    for (int j = 0; j < 2; ++j) {
+                        boolean timed = j == 1;
+                        waits.add(pool.submit(() -> {
+                            ready.countDown();
+                            start.await();
+                            if (!timed) return child.waitFor();
+                            if (!child.waitForTimeout(20, TimeUnit.SECONDS)) {
+                                throw new AssertionError("premature timeout");
+                            }
+                            return child.exitValue();
+                        }));
+                    }
+                }
+                if (!ready.await(5, TimeUnit.SECONDS)) throw new AssertionError("workers not ready");
+                start.countDown();
+                Thread.sleep(500);
+                for (Future<Integer> wait : waits) {
+                    if (wait.isDone()) throw new AssertionError("early result " + wait.get());
+                }
+                long before = android.os.SystemClock.elapsedRealtime();
+                Future<?> controls = pool.submit(() -> {
+                    ShizukuRemoteProcess blocked = children.get(0);
+                    if (!blocked.alive() || blocked.waitForTimeout(0, TimeUnit.SECONDS)) {
+                        throw new AssertionError("live poll failed");
+                    }
+                    long begin = android.os.SystemClock.elapsedRealtime();
+                    if (blocked.waitForTimeout(150, TimeUnit.MILLISECONDS)
+                            || android.os.SystemClock.elapsedRealtime() - begin < 140) {
+                        throw new AssertionError("timed wait did not expire correctly");
+                    }
+                    ShizukuRemoteProcess other = openProcess("exit 73");
+                    try {
+                        if (other.waitFor() != 73 || !other.waitForTimeout(0, TimeUnit.SECONDS)
+                                || other.waitFor() != 73) throw new AssertionError("exit not stable");
+                    } finally {
+                        other.destroy();
+                    }
+                    return null;
+                });
+                controls.get(5, TimeUnit.SECONDS);
+                long elapsed = android.os.SystemClock.elapsedRealtime() - before;
+                for (java.io.OutputStream input : inputs) input.close();
+                for (int i = 0; i < count; ++i) {
+                    int actual = waits.get(i).get(5, TimeUnit.SECONDS);
+                    if (actual != 20 + i / 2) throw new AssertionError("wrong exit " + actual);
+                }
+                Log.i(TAG, "REMOTE_PROCESS_CONCURRENT PASS count=" + count
+                        + " controlMs=" + elapsed + " run=" + safeRun(runId));
+            } catch (Throwable error) {
+                Log.e(TAG, "REMOTE_PROCESS_CONCURRENT FAIL run=" + safeRun(runId), error);
+            } finally {
+                start.countDown();
+                for (java.io.OutputStream input : inputs) {
+                    try { input.close(); } catch (Exception ignored) {}
+                }
+                pool.shutdownNow();
+                for (ShizukuRemoteProcess child : children) child.destroy();
+            }
+        }, "concurrent-wait-probe").start();
     }
 
     static void runStress(String runId) {

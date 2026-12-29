@@ -668,8 +668,12 @@ public class NaruruBridge {
         String identityKey = exactGrantKey(userId, uid, packageName, signingDigest, mode);
         GrantDecisionState.Attempt attempt = grantDecisions.begin(identityKey, uid, value);
         if (attempt == null) return false;
-        backendExecutor.execute(() -> grantDecisions.complete(attempt,
-                applyExactGrant(userId, uid, packageName, signingDigest, mode, value)));
+        backendExecutor.execute(() -> {
+            // A later tap can supersede queued work while a Binder call is in flight.
+            if (!grantDecisions.isPending(attempt)) return;
+            grantDecisions.complete(attempt,
+                    applyExactGrant(userId, uid, packageName, signingDigest, mode, value));
+        });
         return true;
     }
 

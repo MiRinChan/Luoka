@@ -27,6 +27,8 @@
           zip
         ];
 
+        ZLIB_INCLUDE_DIR = "${pkgs.zlib.dev}/include";
+        ZLIB_LIB_DIR = "${pkgs.zlib.out}/lib";
         JAVA_HOME = "${pkgs.jdk21}";
 
         shellHook = ''

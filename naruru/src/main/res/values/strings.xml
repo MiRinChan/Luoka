@@ -107,8 +107,6 @@
     <string name="app_status_denied">Denied</string>
     <string name="app_status_undecided">Undecided</string>
     <string name="app_status_not_requested">Not requested</string>
-    <string name="app_status_applying">Applying…</string>
-    <string name="app_status_updating">Updating…</string>
     <string name="app_status_failed">Update failed</string>
     <string name="app_uid">UID %1$d</string>
     <string name="app_user">User %1$d</string>

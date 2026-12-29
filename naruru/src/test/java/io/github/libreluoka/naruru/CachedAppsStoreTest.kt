@@ -100,6 +100,42 @@ class CachedAppsStoreTest {
     }
 
     @Test
+    fun failedWriteDoesNotPublishAnOfflineDecision() {
+        val store = CachedAppsStore(tempFolder.root)
+        val app = sampleApp("app", "App", GrantState.Allowed)
+        store.save(listOf(app))
+        assertEquals(emptyList<PendingOfflineGrant>(), store.loadPending())
+        val obstacle = tempFolder.newFolder("pending_offline_grants.json")
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            store.recordOfflineEdit(app, GrantState.Denied)
+        }
+        assertEquals(emptyList<PendingOfflineGrant>(), store.loadPending())
+        assertEquals(listOf(app), store.load())
+        check(obstacle.delete())
+        store.recordOfflineEdit(app, GrantState.Denied)
+        assertEquals(GrantState.Denied, CachedAppsStore(tempFolder.root).load().single().grant)
+    }
+
+    @Test
+    fun failedDeletionKeepsPendingDecisionForRetry() {
+        val store = CachedAppsStore(tempFolder.root)
+        val app = sampleApp("app", "App", GrantState.Allowed)
+        store.save(listOf(app))
+        store.recordOfflineEdit(app, GrantState.Denied)
+        val file = File(tempFolder.root, "pending_offline_grants.json")
+        check(file.delete() && file.mkdir())
+        val obstacle = File(file, "busy").apply { writeText("busy") }
+        val confirmed = listOf(app.copy(grant = GrantState.Denied))
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            store.reconcileWithServer(confirmed)
+        }
+        assertEquals(GrantState.Denied, store.loadPending().single().grant)
+        check(obstacle.delete())
+        assertEquals(emptyList<PendingOfflineGrant>(), store.reconcileWithServer(confirmed))
+        check(!file.exists())
+    }
+
+    @Test
     fun clearingPendingEditsWhenPendingFileIsAlreadyGoneDoesNotThrow() {
         val store = CachedAppsStore(tempFolder.root)
         val app = sampleApp("io.example.zeta", "Zeta Terminal", GrantState.Allowed)

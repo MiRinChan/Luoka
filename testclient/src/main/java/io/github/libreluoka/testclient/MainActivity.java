@@ -136,6 +136,7 @@ public class MainActivity extends Activity {
                 || "remote-process-natural".equals(autotest)
                 || "remote-process-fast-fork".equals(autotest)
                 || "remote-process-immediate".equals(autotest)
+                || "remote-process-concurrent".equals(autotest)
                 || "remote-process-stress".equals(autotest)
                 || "rish".equals(autotest)
                 || "rish-hold".equals(autotest)
@@ -218,6 +219,8 @@ public class MainActivity extends Activity {
             } else if ("remote-process-immediate".equals(autotest)) {
                 RemoteProcessProbe.runImmediateCallback(
                         getIntent().getStringExtra("probe-run"));
+            } else if ("remote-process-concurrent".equals(autotest)) {
+                RemoteProcessProbe.runConcurrentWaits(getIntent().getStringExtra("probe-run"));
             } else if ("remote-process-stress".equals(autotest)) {
                 RemoteProcessProbe.runStress(getIntent().getStringExtra("probe-run"));
             } else if ("rish".equals(autotest)) {

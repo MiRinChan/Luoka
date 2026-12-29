@@ -19,7 +19,7 @@ const val ADB_START_COMMAND =
 
 private val BUILD_CODE_REGEX = Regex("""\bbuild=(\d+)""")
 
-const val APP_VERSION_NAME = "0.2.5"
+const val APP_VERSION_NAME = "0.2.6"
 const val APP_PACKAGE_NAME = "moe.shizuku.privileged.api"
 
 /** Single-stack destinations navigated from Home. */

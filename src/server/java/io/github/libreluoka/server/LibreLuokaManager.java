@@ -69,6 +69,20 @@ public class LibreLuokaManager {
             case "status":
                 doStatus(server);
                 break;
+            case "diagnostics":
+                Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+                try {
+                    data.writeInterfaceToken(DESCRIPTOR);
+                    if (!server.transact(LibreLuokaHybridServer.CODE_GET_DIAGNOSTICS, data, reply, 0)) {
+                        throw new IllegalStateException("Server does not support diagnostics");
+                    }
+                    reply.readException();
+                    log(reply.readString());
+                } finally {
+                    data.recycle();
+                    reply.recycle();
+                }
+                break;
             case "grant":
                 requireArg(args, 2, "uid");
                 doUpdateFlags(server, Integer.parseInt(args[2]), 2 | 4 | 8, 2);
@@ -123,7 +137,7 @@ public class LibreLuokaManager {
 
     private static void printUsage() {
         log("Usage: LibreLuokaManager <authority> <command> [args...]");
-        log("Commands: status, grant <uid>, deny <uid>, hide <uid>, flags <uid>, snapshots, exit");
+        log("Commands: status, diagnostics, grant <uid>, deny <uid>, hide <uid>, flags <uid>, snapshots, exit");
         log("          exact <user> <uid> <package> <digest> <mode> <grant|deny|hide>");
         log("          confirm <uid> <pid> <requestCode> <requestToken> <allow|deny|onetime>");
     }

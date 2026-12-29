@@ -17,14 +17,24 @@ public final class ProcessCompatTest {
         if (ProcessCompat.isAlive(process)) {
             throw new AssertionError("expected exited process not to be alive");
         }
+        if (ProcessCompat.mayBlock(process, Long.MAX_VALUE)
+                || !ProcessCompat.waitFor(process, 0, TimeUnit.SECONDS)) {
+            throw new AssertionError("exited process must be pollable without a permit");
+        }
         if (process.exitValue() != 0) {
             throw new AssertionError("unexpected exit code: " + process.exitValue());
         }
     }
 
     private static void testLiveProcessTimeoutAndDestroy() throws Exception {
-        Process process = new ProcessBuilder("/bin/sh", "-c", "sleep 30").start();
+        Process process = new ProcessBuilder("/bin/sh", "-c", "exec sleep 30").start();
         try {
+            if (ProcessCompat.mayBlock(process, 0)
+                    || ProcessCompat.mayBlock(process, Long.MIN_VALUE)
+                    || !ProcessCompat.mayBlock(process, 1)
+                    || ProcessCompat.waitFor(process, Long.MIN_VALUE, TimeUnit.SECONDS)) {
+                throw new AssertionError("only a positive live wait may block");
+            }
             if (!ProcessCompat.isAlive(process)) {
                 throw new AssertionError("expected sleeping process to be alive");
             }

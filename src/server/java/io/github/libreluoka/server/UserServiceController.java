@@ -98,6 +98,7 @@ final class UserServiceController<B, C, P> {
         final B service;
         final P process;
         final List<C> connections;
+        private final List<Runnable> deathUnlinks = new ArrayList<>();
 
         private Cleanup(String token, Key key, State state, RetirementReason reason,
                 int version, boolean daemon, B service, P process, List<C> connections) {
@@ -151,6 +152,7 @@ final class UserServiceController<B, C, P> {
         final int version;
         boolean daemon;
         final Set<C> connections = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Map<C, Runnable> deathUnlinks = new IdentityHashMap<>();
         final Map<C, Key> owners = new IdentityHashMap<>();
         // The service key is shared across profiles. While idle, keep the last
         // participant's exact identity for revocation without retaining its Binder.
@@ -280,7 +282,7 @@ final class UserServiceController<B, C, P> {
                 }
             }
             publish(cleanup);
-            if (rejected != null) retirementSink.accept(rejected);
+            if (rejected != null) publish(rejected);
             throw error;
         }
         boolean cancelTimeout;
@@ -319,7 +321,7 @@ final class UserServiceController<B, C, P> {
                     RetirementReason.LAUNCH_FAILED);
         }
         cancel(timeout);
-        retirementSink.accept(cleanup);
+        publish(cleanup);
         return true;
     }
 
@@ -336,8 +338,20 @@ final class UserServiceController<B, C, P> {
                     RetirementReason.SERVICE_DIED);
         }
         cancel(timeout);
-        retirementSink.accept(cleanup);
+        publish(cleanup);
         return true;
+    }
+
+    // A service may retire between reserve() and linkToDeath(). Keep each link with
+    // its owning generation, even after the client stops receiving callbacks.
+    void trackDeathLink(String token, C connection, Runnable unlink) {
+        boolean retained;
+        synchronized (this) {
+            Entry entry = entriesByToken.get(token);
+            retained = entry != null && entry.owners.containsKey(connection)
+                    && entry.deathUnlinks.putIfAbsent(connection, unlink) == null;
+        }
+        if (!retained) unlink.run();
     }
 
     boolean connectionDied(String token, C connection) {
@@ -346,6 +360,7 @@ final class UserServiceController<B, C, P> {
         synchronized (this) {
             Entry entry = entriesByToken.get(token);
             if (entry == null) return false;
+            entry.deathUnlinks.remove(connection);
             boolean wasConnected = entry.connections.remove(connection);
             Key owner = entry.owners.remove(connection);
             if (!wasConnected && owner == null) return false;
@@ -357,7 +372,7 @@ final class UserServiceController<B, C, P> {
                     RetirementReason.LAST_CONNECTION_DIED);
         }
         cancel(timeout);
-        retirementSink.accept(cleanup);
+        publish(cleanup);
         return true;
     }
 
@@ -381,7 +396,7 @@ final class UserServiceController<B, C, P> {
                     RetirementReason.REMOVED);
         }
         cancel(timeout);
-        retirementSink.accept(cleanup);
+        publish(cleanup);
         return true;
     }
 
@@ -448,7 +463,7 @@ final class UserServiceController<B, C, P> {
             cleanup = snapshotAndRemove(entry, State.STALE,
                     RetirementReason.START_TIMEOUT);
         }
-        retirementSink.accept(cleanup);
+        publish(cleanup);
     }
 
     private Cleanup<B, C, P> snapshotAndRemove(
@@ -458,6 +473,7 @@ final class UserServiceController<B, C, P> {
         entriesByToken.remove(entry.token, entry);
         Cleanup<B, C, P> cleanup = new Cleanup<>(entry.token, entry.key, state, reason, entry.version,
                 entry.daemon, entry.service, entry.process, immutableCopy(entry.connections));
+        cleanup.deathUnlinks.addAll(entry.deathUnlinks.values());
         if (entry.process != null && entry.service != null
                 && UserServiceRetirementPolicy.isNormalExit(reason)) {
             List<Key> owners = new ArrayList<>(entry.owners.values());
@@ -504,6 +520,7 @@ final class UserServiceController<B, C, P> {
             Predicate<Key> matches, RetirementReason reason) {
         List<Cleanup<B, C, P>> cleanup = new ArrayList<>();
         List<ScheduledFuture<?>> timeouts = new ArrayList<>();
+        List<Runnable> unlinks = new ArrayList<>();
         int removed = 0;
         synchronized (this) {
             collectExiting(matches, reason, cleanup);
@@ -515,6 +532,8 @@ final class UserServiceController<B, C, P> {
                     }
                 }
                 for (C connection : revokedConnections) {
+                    Runnable unlink = entry.deathUnlinks.remove(connection);
+                    if (unlink != null) unlinks.add(unlink);
                     entry.owners.remove(connection);
                     entry.connections.remove(connection);
                     removed++;
@@ -528,6 +547,7 @@ final class UserServiceController<B, C, P> {
             }
         }
         for (ScheduledFuture<?> timeout : timeouts) cancel(timeout);
+        unlinks.forEach(Runnable::run);
         publish(cleanup);
         return removed;
     }
@@ -545,7 +565,13 @@ final class UserServiceController<B, C, P> {
         if (timeout != null) timeout.cancel(false);
     }
 
+    private void publish(Cleanup<B, C, P> cleanup) {
+        cleanup.deathUnlinks.forEach(Runnable::run);
+        cleanup.deathUnlinks.clear();
+        retirementSink.accept(cleanup);
+    }
+
     private void publish(List<Cleanup<B, C, P>> cleanup) {
-        for (Cleanup<B, C, P> retired : cleanup) retirementSink.accept(retired);
+        for (Cleanup<B, C, P> retired : cleanup) publish(retired);
     }
 }

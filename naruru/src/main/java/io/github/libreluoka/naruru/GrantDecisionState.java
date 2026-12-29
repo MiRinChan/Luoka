@@ -60,25 +60,20 @@ final class GrantDecisionState {
         if (uid < 0 || (value != VALUE_ALLOWED && value != VALUE_DENIED)) {
             return null;
         }
-        Entry current = entries.get(key);
-        if (current != null
-                && (current.status == STATUS_PENDING || current.status == STATUS_SUCCESS)) {
-            return null;
-        }
         long token = nextToken++;
         entries.put(key, new Entry(value, token));
         return new Attempt(key, uid, value, token);
     }
 
-    synchronized boolean complete(Attempt attempt, boolean success) {
-        if (attempt == null) {
-            return false;
-        }
+    synchronized boolean isPending(Attempt attempt) {
+        if (attempt == null) return false;
         Entry current = entries.get(attempt.key);
-        if (current == null || current.status != STATUS_PENDING
-                || current.token != attempt.token || current.value != attempt.value) {
-            return false;
-        }
+        return current != null && current.status == STATUS_PENDING && current.token == attempt.token;
+    }
+
+    synchronized boolean complete(Attempt attempt, boolean success) {
+        if (!isPending(attempt)) return false;
+        Entry current = entries.get(attempt.key);
         current.status = success ? STATUS_SUCCESS : STATUS_ERROR;
         return true;
     }

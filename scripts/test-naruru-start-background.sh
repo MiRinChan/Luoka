@@ -26,7 +26,7 @@ if [[ -n "${ZLIB_INCLUDE_DIR:-}" ]]; then
   zlib_cflags+=(-I"$ZLIB_INCLUDE_DIR")
 fi
 if [[ -n "${ZLIB_LIB_DIR:-}" ]]; then
-  zlib_ldflags=(-L"$ZLIB_LIB_DIR" -Wl,-rpath,"$ZLIB_LIB_DIR" -lz)
+  zlib_ldflags=(-L"$ZLIB_LIB_DIR" "-Wl,-rpath,$ZLIB_LIB_DIR" -lz)
 elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists zlib 2>/dev/null; then
   read -r -a zlib_cflags <<<"$(pkg-config --cflags zlib)"
   read -r -a zlib_ldflags <<<"$(pkg-config --libs zlib)"
@@ -37,7 +37,7 @@ elif [[ ! -f /usr/include/zlib.h ]] && compgen -G '/nix/store/*-zlib-*-dev/inclu
     if readelf -h "$zlib_so" 2>/dev/null | grep -q 'ELF64'; then
       zdir="$(dirname "$zlib_so")"
       zlib_cflags+=(-I"$zdev/include")
-      zlib_ldflags=(-L"$zdir" -Wl,-rpath,"$zdir" -lz)
+      zlib_ldflags=(-L"$zdir" "-Wl,-rpath,$zdir" -lz)
       break
     fi
   done
@@ -132,5 +132,17 @@ out="$(run_starter --apk="$tmp_dir/fake-base.apk" --background --all 2>&1)"
 [[ "$(stat -c %a "$tmp_dir/hybrid.dex")" == "444" ]] || fail "dex not read-only"
 [[ "$(stat -c %a "$tmp_dir/launcher")" == "555" ]] || fail "launcher not 0555"
 run_starter --stop >/dev/null
+
+# A ready log alone must not leave an untracked service running.
+mkdir "$tmp_dir/server.pid"
+set +e
+out="$(run_starter --background 2>&1)"; st=$?
+set -e
+[[ "$st" -eq 3 && "$out" == *"could not record background process identity"* ]] ||
+  fail "starter accepted missing process metadata: $st: $out"
+pid="$(sed -n 's/^server running; pid=//p' "$tmp_dir/server.log")"
+[[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null ||
+  fail "untracked server still running or missing test PID"
+rmdir "$tmp_dir/server.pid"
 
 echo "native starter binary tests passed"

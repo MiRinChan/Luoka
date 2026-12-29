@@ -128,21 +128,11 @@ fun AppsScreen(
             }
             itemsIndexed(visibleApps, key = { _, app -> app.key }) { index, app ->
                 if (index > 0 || state.scripts.isNotEmpty()) ItemDivider()
-                val updating = connected && app.applyState == GrantApplyState.Pending
-                val failed = connected && app.applyState == GrantApplyState.Error
-                val caption = listOfNotNull(
-                    if (app.userId != 0) stringResource(R.string.app_user, app.userId) else null,
-                    when {
-                        updating -> stringResource(R.string.app_status_updating)
-                        failed -> stringResource(R.string.app_status_failed)
-                        else -> null
-                    },
-                ).joinToString(" · ")
                 ItemRow(
                     app.label, app.packageName, app.grant == GrantState.Allowed,
                     onToggle = { actions.setGrant(app, it) },
                     icon = { AppIcon(app, Modifier) },
-                    caption = caption, failed = failed, enabled = !updating,
+                    caption = if (app.userId == 0) "" else stringResource(R.string.app_user, app.userId),
                 ) {
                     ItemAction(Icons.AutoMirrored.Rounded.OpenInNew, R.string.item_open) { actions.openApp(app) }
                     ItemAction(Icons.Outlined.Info, R.string.item_details) { actions.openAppDetails(app) }
@@ -178,8 +168,6 @@ private fun ItemRow(
     onToggle: (Boolean) -> Unit,
     icon: @Composable () -> Unit,
     caption: String = "",
-    failed: Boolean = false,
-    enabled: Boolean = true,
     actions: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -195,12 +183,11 @@ private fun ItemRow(
                 PackageName(id)
                 if (caption.isNotEmpty()) {
                     Text(caption, style = MaterialTheme.typography.bodySmall,
-                        color = if (failed) colors.error else colors.onSurfaceVariant)
+                        color = colors.onSurfaceVariant)
                 }
             }
             LuokaSwitch(
                 checked = checked,
-                enabled = enabled,
                 onCheckedChange = onToggle,
                 modifier = Modifier.semantics { contentDescription = title },
             )

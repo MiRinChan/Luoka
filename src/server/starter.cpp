@@ -529,8 +529,8 @@ bool acquire_lock(const Options& opt) {
 }
 
 bool write_pid_metadata(const Options& opt, pid_t pid, uid_t fallback_uid) {
-    std::string start_time = "0";
-    process_start_time(opt.proc_root, pid, start_time);
+    std::string start_time;
+    if (!process_start_time(opt.proc_root, pid, start_time)) return false;
     uid_t uid = fallback_uid;
     process_uid(opt.proc_root, pid, uid);
     std::string line = std::to_string(pid) + " " + start_time + " " + std::to_string(uid) + "\n";
@@ -563,6 +563,19 @@ void exec_server_process(const Options& opt, const std::string& build_version) {
     argv.push_back(nullptr);
     execvp("app_process", argv.data());
     _exit(127);
+}
+
+// The starter still owns this unreaped child. Bound the grace period even
+// when app_process is stuck in a shutdown hook.
+void stop_starting_child(pid_t pid) {
+    kill(pid, SIGTERM);
+    for (int tick = 0; tick < 20; ++tick) {
+        pid_t result = waitpid(pid, nullptr, WNOHANG);
+        if (result == pid || (result < 0 && errno == ECHILD)) return;
+        sleep_ms(50);
+    }
+    kill(pid, SIGKILL);
+    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
 }
 
 int run_background(const Options& opt, uid_t current_uid, const std::string& build_version) {
@@ -599,8 +612,12 @@ int run_background(const Options& opt, uid_t current_uid, const std::string& bui
     }
     close(log_fd);
 
+    bool recorded = false;
     for (int tick = 0; tick < 20; ++tick) {
-        if (write_pid_metadata(opt, pid, current_uid)) break;
+        if (write_pid_metadata(opt, pid, current_uid)) {
+            recorded = true;
+            break;
+        }
         int status = 0;
         if (waitpid(pid, &status, WNOHANG) == pid) {
             unlink(opt.pid_file.c_str());
@@ -609,6 +626,12 @@ int run_background(const Options& opt, uid_t current_uid, const std::string& bui
             return 6;
         }
         sleep_ms(50);
+    }
+
+    if (!recorded) {
+        stop_starting_child(pid);
+        std::printf("[Luoka] ERROR: could not record background process identity\n");
+        return 3;
     }
 
     std::string ready_needle = "server running; pid=" + std::to_string(pid);
@@ -627,8 +650,7 @@ int run_background(const Options& opt, uid_t current_uid, const std::string& bui
         }
         sleep_ms(100);
     }
-    kill(pid, SIGTERM);
-    waitpid(pid, nullptr, 0);
+    stop_starting_child(pid);
     unlink(opt.pid_file.c_str());
     std::printf("[Luoka] ERROR: server readiness timed out; see %s\n", opt.log_file.c_str());
     return 7;
