@@ -300,8 +300,7 @@ fun NaruruApp(
                                     pageSpacing = -headerHeight,
                                     pageNestedScrollConnection = resistance,
                                     modifier = Modifier.fillMaxSize()
-                                        .homePagerEdges(motion, top, bottom, surface, barColor)
-                                        .padding(top = top, bottom = bottom),
+                                        .homePagerEdges(motion, top, bottom, surface, barColor),
                                     flingBehavior = PagerDefaults.flingBehavior(
                                         state = pager,
                                         snapAnimationSpec = snap,
@@ -316,10 +315,10 @@ fun NaruruApp(
                                             onSelect = { method = it },
                                             onStop = { clearFiles = false; showStopDialog = true },
                                             modifier = Modifier.windowInsetsPadding(sideInsets)
-                                                .padding(bottom = headerHeight),
+                                                .padding(top = top, bottom = bottom + headerHeight),
                                         )
                                     } else {
-                                        Column(Modifier.fillMaxSize()) {
+                                        Column(Modifier.fillMaxSize().padding(top = top)) {
                                             AppsHeader(
                                                 state = state,
                                                 sideInsets = sideInsets,
@@ -334,7 +333,7 @@ fun NaruruApp(
                                             AppsScreen(
                                                 state = state,
                                                 actions = scriptActions,
-                                                contentPadding = PaddingValues(),
+                                                contentPadding = PaddingValues(bottom = bottom),
                                                 fadeHeight = headerHeight * 1.5f,
                                                 modifier = Modifier.weight(1f).windowInsetsPadding(sideInsets),
                                             )
