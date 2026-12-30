@@ -13,14 +13,12 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.libreluoka.naruru.ApiCompat
 import io.github.libreluoka.naruru.PermissionTouchGuard
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -69,9 +67,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
@@ -143,7 +139,6 @@ fun NaruruApp(
             { (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f) }
         }
         val density = LocalDensity.current
-        val enterDistance = with(density) { 96.dp.roundToPx() }
         var headerHeight by remember { mutableStateOf(60.dp) }
         val scope = rememberCoroutineScope()
         val snap = remember { spring<Float>(dampingRatio = 0.92f, stiffness = 380f) }
@@ -210,6 +205,7 @@ fun NaruruApp(
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (source != NestedScrollSource.UserInput || pageProgress() !in 0.0001f..0.9999f) return Offset.Zero
+                    if (pager.isScrollInProgress) scope.launch { pager.stopScroll() }
                     val moved = -pager.dispatchRawDelta(-available.y * .58f)
                     return Offset(0f, moved / .58f)
                 }
@@ -234,28 +230,12 @@ fun NaruruApp(
             }
         }
         // Never expose the platform window between two animated surfaces.
-        Box(Modifier.fillMaxSize().drawBehind {
+        SharedTransitionLayout(Modifier.fillMaxSize().drawBehind {
             val dim = maxOf(pages.scrim(), logs.scrim())
             drawRect(lerp(surface, Color.Black, dim))
         }) {
-            pages.transition.AnimatedContent(
-                modifier = logs.layer(false, corners),
-                transitionSpec = {
-                    val returning = targetState == backDestination(initialState)
-                    val transform = if (returning) {
-                        EnterTransition.None togetherWith pages.exit()
-                    } else {
-                        pageEnter(enterDistance) togetherWith ExitTransition.KeepUntilTransitionsFinished
-                    }
-                    transform.apply {
-                        targetContentZIndex = when (targetState) {
-                            NavRoute.Home -> 0f
-                            NavRoute.StartupDetails, NavRoute.AdbTcpDetails -> 2f
-                            else -> 1f
-                        }
-                    }
-                },
-            ) { target ->
+            val overlay = this
+            pages.Pages(logs.layer(false, corners, overlay)) { target ->
                 pageStates.SaveableStateProvider(target) {
                     // Keep parent scroll positions, but never reuse a script's input in another session.
                     if (target != NavRoute.Home && target != NavRoute.Settings) {
@@ -282,7 +262,7 @@ fun NaruruApp(
                     val scaffoldBg = if (useSettingsCanvas) settingsCanvasColor() else MaterialTheme.colorScheme.surface
                     val hasTopBar = title != null || target == NavRoute.ScriptUi
                     Scaffold(
-                        modifier = pages.layer(target, corners).fillMaxSize().then(
+                        modifier = pages.layer(target, corners, overlay).fillMaxSize().then(
                             if (hasTopBar) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
                         ),
                         topBar = {
@@ -343,7 +323,7 @@ fun NaruruApp(
                                         HomeScreen(
                                             state = state,
                                             actions = actions,
-                                            active = pager.settledPage == 0,
+                                            active = screen == NavRoute.Home && !state.showLogSheet && pager.targetPage == 0,
                                             onSelect = { method = it },
                                             onStop = { clearFiles = false; showStopDialog = true },
                                             modifier = Modifier.windowInsetsPadding(sideInsets)
@@ -355,9 +335,9 @@ fun NaruruApp(
                                                 state = state,
                                                 sideInsets = sideInsets,
                                                 progress = pageProgress,
-                                                showingApps = pager.currentPage == 1,
+                                                showingApps = pager.targetPage == 1,
                                                 onOpenSettings = { route = NavRoute.Settings },
-                                                onClick = { showPage(1 - pager.currentPage) },
+                                                onClick = { showPage(1 - pager.targetPage) },
                                                 modifier = Modifier.onSizeChanged { size ->
                                                     headerHeight = with(density) { size.height.toDp() }
                                                 },
@@ -423,14 +403,9 @@ fun NaruruApp(
                     onDismiss = { showStopDialog = false },
                 )
             }
-            logs.transition.AnimatedVisibility(
-                visible = { it },
-                enter = pageEnter(enterDistance),
-                exit = logs.exit(),
-                modifier = Modifier.zIndex(1f),
-            ) {
+            if (true in logs.screens) {
                 DiagnosticsSheet(
-                    modifier = logs.layer(true, corners),
+                    modifier = logs.layer(true, corners, overlay),
                     state = state,
                     onCopy = actions::copyText,
                     onOpenScript = actions::openScript,

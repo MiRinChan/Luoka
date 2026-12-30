@@ -159,6 +159,7 @@ fun DiagnosticsSheet(
                 edgeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             ),
             onDismiss = onDismiss,
+            active = state.showLogSheet,
             onOpenScript = onOpenScript,
             listBottomPadding = bottomPadding,
         )
