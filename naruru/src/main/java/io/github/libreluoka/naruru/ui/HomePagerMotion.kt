@@ -1,16 +1,13 @@
 package io.github.libreluoka.naruru.ui
 
 import androidx.compose.animation.core.AnimationState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +31,12 @@ import kotlinx.coroutines.launch
 
 internal fun homePagerPosition(currentPage: Int, offsetFraction: Float) =
     (currentPage + offsetFraction).coerceIn(0f, 1f)
+
+// Anchor both ends to the moving header so even the first pixel pulls the wave back.
+internal fun homeDockReach(inset: Float, gap: Int, travel: Int): Float {
+    val distance = (gap / (.2f * travel)).coerceIn(0f, 1f)
+    return inset * (1f - distance * distance)
+}
 
 internal class HomePagerMotion(val pager: PagerState) {
     val position get() = homePagerPosition(pager.currentPage, pager.currentPageOffsetFraction)
@@ -90,13 +93,6 @@ internal fun Modifier.homePagerEdges(
             }
         }
     }
-    var dock by remember(motion) { mutableIntStateOf(pager.currentPage) }
-    LaunchedEffect(motion) {
-        snapshotFlow { !pager.isScrollInProgress && pager.currentPageOffsetFraction == 0f }
-            .collect { settled -> if (settled) dock = pager.currentPage }
-    }
-    val upper by animateFloatAsState(if (dock == 1) 1f else 0f, tween(if (dock == 1) 240 else 100), label = "status-fill")
-    val lower by animateFloatAsState(if (dock == 0) 1f else 0f, tween(if (dock == 0) 240 else 100), label = "navigation-fill")
     val wave = remember { Path() }
     return pointerInput(motion) {
         awaitEachGesture {
@@ -110,17 +106,27 @@ internal fun Modifier.homePagerEdges(
         }
     }.drawWithContent {
         drawContent()
-        drawDock(top.roundToPx().toFloat(), upper, true, surface, bar, wave)
-        drawDock(bottom.roundToPx().toFloat(), lower, false, surface, bar, wave)
+        // Page 1 starts at the AppBar; negative page spacing accounts for its height.
+        val layout = pager.layoutInfo
+        val travel = (layout.pageSize + layout.pageSpacing).coerceAtLeast(1)
+        val upperGap = layout.visiblePagesInfo.firstOrNull { it.index == 1 }?.offset
+            ?.coerceIn(0, travel) ?: travel
+        drawDock(top.roundToPx(), upperGap, travel, true, surface, bar, wave)
+        drawDock(bottom.roundToPx(), travel - upperGap, travel, false, surface, bar, wave)
     }
 }
 
-private fun DrawScope.drawDock(height: Float, fill: Float, top: Boolean, surface: Color, bar: Color, wave: Path) {
-    if (height <= 0f) return
-    val origin = if (top) height else size.height - height
+private fun DrawScope.drawDock(
+    inset: Int, gap: Int, travel: Int, top: Boolean, surface: Color, bar: Color, wave: Path,
+) {
+    if (inset <= 0) return
+    val height = inset.toFloat()
+    drawRect(if (gap == 0) bar else surface, Offset(0f, if (top) 0f else size.height - height), Size(size.width, height))
+    val reach = homeDockReach(height, gap, travel)
+    if (reach <= 0f || gap == 0) return
+    val origin = if (top) height + gap else size.height - height - gap
     val span = if (top) -height else height
-    drawRect(if (fill == 1f) bar else surface, Offset(0f, if (top) 0f else origin), Size(size.width, height))
-    if (fill <= 0f || fill >= 1f) return
+    val fill = reach / height
     // A shallow, centre-leading wave grows from the header seam to the screen edge.
     val bend = .85f * fill * (1f - fill)
     val edge = origin + span * (fill - bend)

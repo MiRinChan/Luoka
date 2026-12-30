@@ -34,6 +34,14 @@ class NaruruUiStateTest {
     }
 
     @Test
+    fun homeDockFillSpreadsBeforeArrivalAndRetracesOnReversal() {
+        val gaps = listOf(500, 200, 100, 0, 100, 200)
+        assertEquals(listOf(0f, 0f, 36f, 48f, 36f, 0f), gaps.map { homeDockReach(48f, it, 1000) })
+        val firstPixel = 48f + 1 - homeDockReach(48f, 1, 1000)
+        assertTrue(firstPixel >= 1f)
+    }
+
+    @Test
     fun flingAddsScaleWithoutChangingDurationOrOvershooting() {
         fun scale(t: Float, speed: Float) = BackTiming.flingScale(t, .6f, speed)
         assertEquals(1f, scale(.15f, 0f), .0001f)
