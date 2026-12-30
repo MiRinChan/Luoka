@@ -49,7 +49,7 @@ import io.github.libreluoka.naruru.ui.theme.LuokaShapes
 import io.github.libreluoka.naruru.ui.theme.NaruruCorners
 
 /**
- * Shared reminder banner shown on Home and Settings when background features
+ * Reminder shown in Settings when background features
  * (boot start or Watchdog) are enabled while battery optimization or notifications are restricted.
  */
 @Composable
@@ -90,6 +90,7 @@ internal fun BackgroundReminderBanner(
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(
+                            shape = NaruruCorners.action,
                             onClick = actions::openBatteryOptimizationSettings,
                             colors = ButtonDefaults.textButtonColors(contentColor = colors.onSecondaryContainer),
                             modifier = Modifier.heightIn(min = 48.dp),
@@ -128,6 +129,7 @@ internal fun BackgroundReminderBanner(
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(
+                            shape = NaruruCorners.action,
                             onClick = actions::openNotificationChannelSettings,
                             colors = ButtonDefaults.textButtonColors(contentColor = colors.onSecondaryContainer),
                             modifier = Modifier.heightIn(min = 48.dp),

@@ -19,7 +19,7 @@ internal enum class WirelessStatus(@get:StringRes val message: Int, val error: B
     Started(R.string.wireless_started),
     NetworkDenied(R.string.wireless_network_denied, true),
     NeedNetwork(R.string.wireless_network_needed),
-    NeedNotifications(R.string.wireless_notifications_needed),
+    NeedNotifications(R.string.wireless_notifications_needed, true),
     Busy(R.string.wireless_operation_busy),
     PairFailed(R.string.wireless_pair_failed, true),
     StartFailed(R.string.wireless_start_failed, true),
@@ -47,7 +47,7 @@ internal enum class WirelessStatus(@get:StringRes val message: Int, val error: B
             raw.startsWith("Allow local network access") -> NeedNetwork
             raw.startsWith("Enable notifications for pairing") -> NeedNotifications
             raw.startsWith("Another Wireless debugging") -> Busy
-            raw.startsWith("Pairing failed:") -> PairFailed
+            raw.startsWith("Pairing failed:") || raw.startsWith("Pairing required:") -> PairFailed
             raw.startsWith("Wireless start failed:") -> StartFailed
             raw.startsWith("Cannot start background pairing:") -> BackgroundFailed
             raw.startsWith("TLS Wireless debugging requires Android 11") -> RequiresAndroid11

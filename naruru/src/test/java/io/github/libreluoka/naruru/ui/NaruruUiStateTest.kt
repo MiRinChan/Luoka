@@ -8,6 +8,27 @@ import org.junit.Test
 class NaruruUiStateTest {
 
     @Test
+    fun previewAndBackUseTheSameParent() {
+        assertEquals(NavRoute.Settings, backDestination(NavRoute.StartupDetails))
+        assertEquals(NavRoute.Settings, backDestination(NavRoute.AdbTcpDetails))
+        for (screen in StartMethod.entries + listOf(NavRoute.Settings, NavRoute.ScriptDetail, NavRoute.ScriptUi)) {
+            assertEquals(NavRoute.Home, backDestination(screen))
+        }
+    }
+
+    @Test
+    fun fastReleaseCarriesMomentumWithoutOvershoot() {
+        val slow = releaseSpring(0f, .7f)
+        val fast = releaseSpring(9f, .7f)
+        assertTrue(fast.durationMillis < slow.durationMillis)
+        assertTrue(fast.easing.transform(.05f) > slow.easing.transform(.05f))
+        val positions = (0..100).map { fast.easing.transform(it / 100f) }
+        assertEquals(0f, positions.first(), .0001f)
+        assertEquals(1f, positions.last(), .0001f)
+        assertTrue(positions.zipWithNext().all { (a, b) -> b >= a })
+    }
+
+    @Test
     fun unknownPreferenceDefaultsToWireless() {
         assertEquals(StartMethod.Wireless, StartMethod.stored(-1))
     }

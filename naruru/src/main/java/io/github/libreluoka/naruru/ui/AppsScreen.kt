@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -69,7 +68,6 @@ private val AppsMaxWidth = 720.dp
 fun AppsScreen(
     state: NaruruUiState,
     actions: NaruruActions,
-    onGoHome: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     fadeHeight: Dp = 90.dp,
@@ -103,11 +101,7 @@ fun AppsScreen(
         ) {
             if (state.scripts.isEmpty() && visibleApps.isEmpty()) {
                 item(key = "empty") {
-                    EmptyState(
-                        connected = connected,
-                        onGoHome = onGoHome,
-                        modifier = Modifier.padding(16.dp),
-                    )
+                    EmptyState(Modifier.padding(16.dp))
                 }
             }
             itemsIndexed(state.scripts, key = { _, script -> "script:${script.id}" }) { index, script ->
@@ -252,11 +246,7 @@ private fun AppIcon(app: AuthorizedAppItem, modifier: Modifier) {
 }
 
 @Composable
-private fun EmptyState(
-    connected: Boolean,
-    onGoHome: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun EmptyState(modifier: Modifier) {
     Box(modifier = modifier) {
         Column(
             modifier = Modifier
@@ -273,19 +263,11 @@ private fun EmptyState(
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                text = stringResource(if (connected) R.string.apps_empty_body else R.string.apps_offline_body),
+                text = stringResource(R.string.apps_empty_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            if (!connected) {
-                FilledTonalButton(
-                    onClick = onGoHome,
-                    modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.apps_go_home))
-                }
-            }
         }
     }
 }

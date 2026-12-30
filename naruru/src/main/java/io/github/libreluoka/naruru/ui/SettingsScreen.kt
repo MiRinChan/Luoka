@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SettingsEthernet
@@ -50,7 +49,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.libreluoka.naruru.AdbTcpPolicy
-import io.github.libreluoka.naruru.PairingMode
 import io.github.libreluoka.naruru.R
 import io.github.libreluoka.naruru.ui.components.LuokaSwitch
 import io.github.libreluoka.naruru.ui.components.SectionTitle
@@ -71,7 +69,6 @@ fun SettingsScreen(
     val settings = state.settings
     val sys = state.systemStatus
     val colors = MaterialTheme.colorScheme
-    var showPairingModeDialog by rememberSaveable { mutableStateOf(false) }
     var showTvPortDialog by rememberSaveable { mutableStateOf(false) }
     var pendingTvRestartPort by rememberSaveable { mutableStateOf<Int?>(null) }
 
@@ -207,7 +204,7 @@ fun SettingsScreen(
                         },
                     )
                 }
-                SettingsItemCard(first = false, last = false) {
+                SettingsItemCard(first = false, last = !sys.isTvDevice) {
                     SwitchListItem(
                         icon = Icons.Rounded.WifiOff,
                         title = stringResource(R.string.settings_disable_wireless_after_start),
@@ -266,38 +263,6 @@ fun SettingsScreen(
                             description = stringResource(
                                 R.string.settings_tv_tcp_port_desc,
                                 settings.tvTcpPort,
-                            ),
-                            trailing = {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = colors.onSurfaceVariant,
-                                )
-                            },
-                        )
-                    }
-                } else {
-                    SettingsItemCard(
-                        first = false,
-                        last = true,
-                        onClick = { showPairingModeDialog = true },
-                    ) {
-                        SettingsCardRow(
-                            leading = {
-                                ShapeBadge(
-                                    icon = Icons.Rounded.NotificationsActive,
-                                    shape = LuokaShapes.settings,
-                                    size = NaruruCorners.settingsBadgeSize,
-                                    iconSize = 20.dp,
-                                )
-                            },
-                            title = stringResource(R.string.settings_pairing_mode),
-                            description = stringResource(
-                                if (settings.pairingMode == PairingMode.Notification) {
-                                    R.string.pairing_mode_notification
-                                } else {
-                                    R.string.pairing_mode_dialog
-                                },
                             ),
                             trailing = {
                                 Icon(
@@ -391,45 +356,6 @@ fun SettingsScreen(
         }
     }
 
-    if (showPairingModeDialog) {
-        AlertDialog(
-            onDismissRequest = { showPairingModeDialog = false },
-            shape = SmoothCornerShape(36.dp),
-            title = { Text(stringResource(R.string.settings_pairing_mode)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    PortModeRow(
-                        first = true,
-                        last = false,
-                        title = stringResource(R.string.pairing_mode_notification),
-                        description = stringResource(R.string.pairing_mode_notification_desc),
-                        selected = settings.pairingMode == PairingMode.Notification,
-                        onClick = {
-                            actions.setPairingMode(PairingMode.Notification)
-                            showPairingModeDialog = false
-                        },
-                    )
-                    PortModeRow(
-                        first = false,
-                        last = true,
-                        title = stringResource(R.string.pairing_mode_dialog),
-                        description = stringResource(R.string.pairing_mode_dialog_desc),
-                        selected = settings.pairingMode == PairingMode.Dialog,
-                        onClick = {
-                            actions.setPairingMode(PairingMode.Dialog)
-                            showPairingModeDialog = false
-                        },
-                    )
-                }
-            },
-            confirmButton = {
-                FilledTonalButton(onClick = { showPairingModeDialog = false }) {
-                    Text(stringResource(R.string.common_close))
-                }
-            },
-        )
-    }
-
     if (showTvPortDialog) {
         PortInputDialog(
             title = stringResource(R.string.settings_tv_tcp_port),
@@ -459,6 +385,7 @@ fun SettingsScreen(
             text = { Text(stringResource(R.string.tv_tcp_restart_dialog_body, newPort)) },
             confirmButton = {
                 Button(
+                    shape = NaruruCorners.action,
                     onClick = {
                         pendingTvRestartPort = null
                         actions.setTvTcpPort(newPort, restartNow = true)
@@ -467,6 +394,7 @@ fun SettingsScreen(
             },
             dismissButton = {
                 FilledTonalButton(
+                    shape = NaruruCorners.action,
                     onClick = {
                         pendingTvRestartPort = null
                         actions.setTvTcpPort(newPort, restartNow = false)

@@ -344,8 +344,16 @@ public class LibreLuokaHybridServer {
     }
 
     static void persistGrantForUidWithIdentity(int userId, int uid, int flags) {
+        persistGrantForUidWithIdentity(userId, uid, flags, 0);
+    }
+
+    static void persistGrantForUidWithIdentity(int userId, int uid, int flags, long retryAfter) {
         java.util.List<GrantRecord> records = sPackageIdentityResolver.resolveGrantRecordsForUid(
                 userId, uid, sServerMode, flags, sClientRegistry.values());
+        if (retryAfter != 0) {
+            records.replaceAll(r -> new GrantRecord(r.userId, r.uid, r.packageName,
+                    r.signingDigest, r.serverMode, r.flags, retryAfter));
+        }
         for (GrantRecord record : records) {
             log("persistGrantForUidWithIdentity: uid=" + uid + " pkg=" + record.packageName
                     + " digest=" + record.signingDigest + " flags=" + flags);

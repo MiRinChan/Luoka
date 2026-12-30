@@ -121,6 +121,7 @@ fun AdbTcpDetailsScreen(
                     trailing = if (activePort > 0 && !settings.adbTcpEnabled) {
                         {
                             TextButton(
+                                shape = NaruruCorners.action,
                                 onClick = actions::closeAdbTcpPortNow,
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
@@ -184,6 +185,7 @@ fun AdbTcpDetailsScreen(
             text = { Text(stringResource(R.string.adb_tcp_close_dialog_body, activePort)) },
             confirmButton = {
                 Button(
+                    shape = NaruruCorners.action,
                     onClick = {
                         showClosePrompt = false
                         actions.closeAdbTcpPortNow()
@@ -191,7 +193,7 @@ fun AdbTcpDetailsScreen(
                 ) { Text(stringResource(R.string.adb_tcp_close_now)) }
             },
             dismissButton = {
-                FilledTonalButton(onClick = { showClosePrompt = false }) {
+                FilledTonalButton(onClick = { showClosePrompt = false }, shape = NaruruCorners.action) {
                     Text(stringResource(R.string.adb_tcp_keep_open))
                 }
             },
@@ -256,6 +258,7 @@ internal fun PortInputDialog(
                 )
                 val invalid = input.isNotEmpty() && parsed == null
                 OutlinedTextField(
+                    shape = NaruruCorners.field,
                     value = input,
                     onValueChange = { value -> input = value.filter(Char::isDigit).take(5) },
                     label = { Text(stringResource(R.string.adb_tcp_port_label)) },
@@ -271,12 +274,13 @@ internal fun PortInputDialog(
         },
         confirmButton = {
             Button(
+                shape = NaruruCorners.action,
                 enabled = parsed != null,
                 onClick = { parsed?.let(onConfirm) },
             ) { Text(stringResource(R.string.common_save)) }
         },
         dismissButton = {
-            FilledTonalButton(onClick = onDismiss) {
+            FilledTonalButton(onClick = onDismiss, shape = NaruruCorners.action) {
                 Text(stringResource(R.string.common_cancel))
             }
         },

@@ -5,8 +5,10 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.RemoteInput;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Bundle;
@@ -14,6 +16,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
+import androidx.core.content.ContextCompat;
 import java.util.UUID;
 
 /** Keeps discovery and pairing alive while Settings owns the pairing dialog. */
@@ -38,6 +41,14 @@ public final class WirelessPairingService extends Service {
     private String token = "";
     private String revision = "";
     private PendingIntent replyIntent;
+    private PendingIntent cancelIntent;
+    // A stale dismissal must never start a service or cancel a later pairing session.
+    private final String dismissAction = "io.github.libreluoka.DISMISS_PAIRING." + UUID.randomUUID();
+    private final BroadcastReceiver notificationChanges = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (dismissAction.equals(intent.getAction()) || !canNotify(context)) finish(null);
+        }
+    };
     private boolean submitted;
     private boolean destroyed;
     private long discoveryGeneration = -1;
@@ -58,6 +69,17 @@ public final class WirelessPairingService extends Service {
             manager.cancel(RESULT_NOTIFICATION);
             ApiCompat.ensureNotificationChannel(manager, CHANNEL,
                     getString(R.string.wireless_pairing_title), NotificationManager.IMPORTANCE_DEFAULT);
+            if (!canNotify(this)) {
+                stopSelf();
+                return;
+            }
+            IntentFilter changes = new IntentFilter(dismissAction);
+            changes.addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED);
+            changes.addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED);
+            ContextCompat.registerReceiver(this, notificationChanges, changes,
+                    ContextCompat.RECEIVER_NOT_EXPORTED);
+            cancelIntent = PendingIntent.getBroadcast(this, 2103,
+                    new Intent(dismissAction).setPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE);
             ApiCompat.startForegroundCompat(this, NOTIFICATION, notification(),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE);
         } catch (RuntimeException error) {
@@ -72,8 +94,8 @@ public final class WirelessPairingService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (!active || intent == null) { stopSelf(startId); return START_NOT_STICKY; }
-        if (CANCEL.equals(intent.getAction())) {
-            finish(getString(R.string.wireless_pairing_cancelled));
+        if (CANCEL.equals(intent.getAction()) || !canNotify(this)) {
+            finish(null);
         } else if (REPLY.equals(intent.getAction())) {
             if (discoveryGeneration < 0) {
                 stopSelf();
@@ -111,16 +133,21 @@ public final class WirelessPairingService extends Service {
 
     private void refresh() {
         if (destroyed || finishing) return;
+        if (!canNotify(this)) {
+            finish(null);
+            return;
+        }
         String[] state = WirelessAdbController.notificationState();
-        if (!submitted && "0".equals(state[2]) && !state[4].isEmpty()) {
-            finish(getString(state[4].startsWith("Wireless start command completed")
-                    ? R.string.wireless_started : R.string.wireless_start_failed));
+        if ("0".equals(state[2]) && !state[4].isEmpty()) {
+            int message = state[4].startsWith("Wireless start command completed")
+                    ? R.string.wireless_started : "Paired device not found".equals(state[4])
+                    ? R.string.wireless_not_found : R.string.wireless_start_failed;
+            finish(getString(message));
             return;
         }
         if (submitted && "0".equals(state[2])) {
-            int success = NaruruBridge.isConnected()
-                    ? R.string.wireless_paired : R.string.wireless_pair_success;
-            finish(getString("1".equals(state[5]) ? success : R.string.wireless_pair_failed));
+            finish(getString("1".equals(state[5])
+                    ? R.string.wireless_paired : R.string.wireless_pair_failed));
             return;
         }
         if (!submitted && (!endpoint.equals(state[1]) || !revision.equals(state[3]))) {
@@ -135,16 +162,21 @@ public final class WirelessPairingService extends Service {
     }
 
     private Notification notification() {
-        return notification(submitted ? R.string.wireless_pairing_busy
+        return notification(submitted ? progressMessage()
                 : endpoint.isEmpty() ? R.string.wireless_pairing_wait
                 : R.string.wireless_pairing_reply_hint);
     }
 
+    private int progressMessage() {
+        String status = WirelessAdbController.notificationState()[0];
+        if ("Looking for paired device".equals(status)) return R.string.wireless_finding_paired;
+        if (status.startsWith("Connecting to the paired")) return R.string.wireless_connecting;
+        if (status.startsWith("Wireless start command completed")) return R.string.wireless_started;
+        return R.string.wireless_pairing_busy;
+    }
+
     private Notification notification(int message) {
-        PendingIntent cancel = PendingIntent.getService(this, 2103,
-                new Intent(this, WirelessPairingService.class).setAction(CANCEL),
-                PendingIntent.FLAG_IMMUTABLE);
-        int heading = submitted ? R.string.wireless_pairing_busy : endpoint.isEmpty()
+        int heading = submitted ? R.string.wireless_pairing_title : endpoint.isEmpty()
                 ? R.string.wireless_search_pairing : R.string.wireless_found_pairing;
         Notification.Builder builder = ApiCompat.newNotificationBuilder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -152,7 +184,8 @@ public final class WirelessPairingService extends Service {
                 .setContentText(getString(message))
                 .setStyle(new Notification.BigTextStyle().bigText(getString(message)))
                 .setVisibility(Notification.VISIBILITY_SECRET)
-                .setOngoing(true).setOnlyAlertOnce(true);
+                .setDeleteIntent(cancelIntent)
+                .setOnlyAlertOnce(true);
         ApiCompat.setForegroundServiceImmediate(builder);
         if (!submitted && !endpoint.isEmpty()) {
             if (replyIntent == null) {
@@ -170,18 +203,23 @@ public final class WirelessPairingService extends Service {
             builder.addAction(replyAction.build());
         }
         if (!submitted) builder.addAction(new Notification.Action.Builder(null,
-                getString(android.R.string.cancel), cancel).build());
+                getString(android.R.string.cancel), cancelIntent).build());
         return builder.build();
     }
 
     private void finish(String result) {
         if (destroyed || finishing) return;
         finishing = true;
+        if (submitted) WirelessAdbController.cancelPairing();
         active = false;
         WirelessAdbController.observeNotifications(null);
         main.removeCallbacks(expire);
         if (replyIntent != null) replyIntent.cancel();
         stopForeground(STOP_FOREGROUND_REMOVE);
+        if (result == null || !canNotify(this)) {
+            stopSelf();
+            return;
+        }
         PendingIntent open = PendingIntent.getActivity(this, 2102,
                 new Intent(this, NaruruActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE);
@@ -201,9 +239,13 @@ public final class WirelessPairingService extends Service {
         destroyed = true;
         active = false;
         main.removeCallbacksAndMessages(null);
+        if (cancelIntent != null) {
+            cancelIntent.cancel();
+            unregisterReceiver(notificationChanges);
+        }
         if (replyIntent != null) replyIntent.cancel();
         WirelessAdbController.observeNotifications(null);
-        if (submitted) WirelessAdbController.cancelPairing();
+        if (submitted && !finishing) WirelessAdbController.cancelPairing();
         WirelessAdbController.stopForegroundDiscovery(discoveryGeneration);
         super.onDestroy();
     }

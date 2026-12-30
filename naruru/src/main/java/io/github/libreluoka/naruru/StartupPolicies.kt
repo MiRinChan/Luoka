@@ -33,16 +33,6 @@ enum class AdbTcpPortMode(val wire: String) {
     }
 }
 
-enum class PairingMode(val wire: String) {
-    Notification("notification"),
-    Dialog("dialog");
-
-    companion object {
-        fun fromWire(value: String?): PairingMode =
-            entries.firstOrNull { it.wire == value } ?: Notification
-    }
-}
-
 enum class BootSkipReason {
     Disabled,
     SecondaryUser,

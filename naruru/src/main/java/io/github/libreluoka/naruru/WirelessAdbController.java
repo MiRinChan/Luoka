@@ -1,12 +1,9 @@
 package io.github.libreluoka.naruru;
 
-import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
-import android.content.pm.PackageManager;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
-import android.os.Build;
 import android.util.Log;
 
 import io.github.libreluoka.naruru.scripts.ScriptJson;
@@ -15,6 +12,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,7 +21,6 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Owns phone-local Wireless debugging discovery, pairing identity, and one-shot startup. */
 final class WirelessAdbController {
-    static final int PERMISSION_REQUEST = 3;
     private static final String TAG = "WirelessAdb";
     private static final String PAIRING_TYPE = "_adb-tls-pairing._tcp";
     private static final String CONNECT_TYPE = "_adb-tls-connect._tcp";
@@ -67,6 +64,10 @@ final class WirelessAdbController {
 
         boolean savePairedGuid(String guid);
 
+        boolean isServerConnected();
+
+        String awaitConnection(String guid, BooleanSupplier cancelled) throws InterruptedException;
+
         File keyDirectory() throws IOException;
 
         File starterFile() throws IOException;
@@ -99,7 +100,6 @@ final class WirelessAdbController {
     private static volatile NsdManager nsdManager;
     private static volatile NsdManager.DiscoveryListener pairingListener;
     private static volatile NsdManager.DiscoveryListener connectListener;
-    private static volatile boolean permissionDiscoveryPending;
     private static volatile Activity activeDiscoveryActivity;
 
     static final Engine DEFAULT_ENGINE = new Engine(new Host() {
@@ -117,6 +117,28 @@ final class WirelessAdbController {
                     .edit()
                     .putString(PREF_GUID, guid)
                     .commit();
+        }
+
+        @Override
+        public boolean isServerConnected() {
+            return NaruruBridge.isConnected();
+        }
+
+        @Override
+        public String awaitConnection(String guid, BooleanSupplier cancelled) throws InterruptedException {
+            long generation = findPairedConnection(appContext);
+            long deadline = android.os.SystemClock.elapsedRealtime() + 12_000L;
+            try {
+                while (!cancelled.getAsBoolean()) {
+                    String endpoint = pairedConnection(generation, guid);
+                    if (endpoint == null || !endpoint.isEmpty()) return endpoint;
+                    if (android.os.SystemClock.elapsedRealtime() >= deadline) break;
+                    Thread.sleep(200);
+                }
+                return null;
+            } finally {
+                endConnectionSearch(generation, false);
+            }
         }
 
         @Override
@@ -360,21 +382,6 @@ final class WirelessAdbController {
                 500L);
     }
 
-    static synchronized long beginDialogDiscovery(Context context) {
-        initialize(context);
-        if (!SystemEnvironment.supportsTlsWirelessDebugging(context)) {
-            DEFAULT_ENGINE.setStatus(
-                    "TLS Wireless debugging requires Android 11 or later. Use ADB TCP, USB ADB, or Root instead.");
-            return DEFAULT_ENGINE.currentGeneration();
-        }
-        startDiscovery(true);
-        return DEFAULT_ENGINE.currentGeneration();
-    }
-
-    static synchronized void stopDialogDiscovery(long generation) {
-        stopForegroundDiscovery(generation);
-    }
-
     static void observeNotifications(Runnable observer) {
         DEFAULT_ENGINE.observeNotifications(observer);
     }
@@ -401,10 +408,10 @@ final class WirelessAdbController {
         return DEFAULT_ENGINE.currentGeneration();
     }
 
-    private static void requestDiscovery(Activity activity) {
+    private static boolean requestDiscovery(Activity activity) {
         activeDiscoveryActivity = activity;
         try {
-            DEFAULT_ENGINE.requestDiscovery();
+            return DEFAULT_ENGINE.requestDiscovery();
         } finally {
             activeDiscoveryActivity = null;
         }
@@ -420,42 +427,14 @@ final class WirelessAdbController {
         return DEFAULT_ENGINE.snapshot();
     }
 
-    static void discover(Activity activity) {
-        if (activity == null) {
-            DEFAULT_ENGINE.setStatus("Wireless debugging discovery needs a foreground activity");
-            return;
-        }
+    static boolean discover(Activity activity) {
         initialize(activity);
         if (!SystemEnvironment.supportsTlsWirelessDebugging(activity)) {
             DEFAULT_ENGINE.setStatus(
                     "TLS Wireless debugging requires Android 11 or later. Use ADB TCP, USB ADB, or Root instead.");
-            return;
+            return false;
         }
-        if (!WirelessPairingService.canNotify(activity)) {
-            requestDiscovery(activity);
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= 37
-                && activity.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
-                        != PackageManager.PERMISSION_GRANTED) {
-            permissionDiscoveryPending = true;
-            DEFAULT_ENGINE.setStatus("Allow local network access to discover Wireless debugging");
-            activity.requestPermissions(
-                    new String[] {Manifest.permission.ACCESS_LOCAL_NETWORK}, PERMISSION_REQUEST);
-            return;
-        }
-        requestDiscovery(activity);
-    }
-
-    static void onPermissionResult(Activity activity, boolean granted) {
-        if (!permissionDiscoveryPending) return;
-        permissionDiscoveryPending = false;
-        if (granted) {
-            initialize(activity);
-            requestDiscovery(activity);
-        } else {
-            localNetworkDenied();
-        }
+        return requestDiscovery(activity);
     }
 
     static void pair(Context context, String endpointText, String code) {
@@ -497,7 +476,7 @@ final class WirelessAdbController {
 
     static void localNetworkDenied() {
         DEFAULT_ENGINE.setStatus(
-                "Local network permission denied; enter endpoints manually or grant it in Settings");
+                "Local network permission denied; grant it in Settings");
     }
 
     @SuppressWarnings("deprecation")
@@ -657,15 +636,17 @@ final class WirelessAdbController {
             }
         }
 
-        void requestDiscovery() {
+        boolean requestDiscovery() {
             if (!host.areNotificationsEnabled()) {
                 setStatus("Enable notifications for pairing from the system pairing-code window");
-                return;
+                return false;
             }
             try {
                 host.startPairingService();
+                return true;
             } catch (RuntimeException error) {
                 setStatus("Cannot start background pairing: " + safeMessage(error));
+                return false;
             }
         }
 
@@ -691,6 +672,7 @@ final class WirelessAdbController {
                 return;
             }
             pairingSucceeded = false;
+            completedStartupStatus = "";
             String[] endpoints = discovery.snapshot();
             String expectedGuid = endpointText != null
                     && endpointText.equals(endpoints[1]) ? endpoints[0] : "";
@@ -718,12 +700,31 @@ final class WirelessAdbController {
                             discovery.setPairedGuid(guid);
                             pairingSucceeded = true;
                         }
-                        setStatus("Paired with device " + guid
-                                + (discovery.connectEndpoint().isEmpty()
-                                        ? "; waiting for its connect service" : ""));
+                        if (host.isServerConnected()) {
+                            setStatus("Paired with device " + guid);
+                            return;
+                        }
+                        // Keep the same busy interval while switching from pairing to connect mDNS.
+                        setStatus("Looking for paired device");
+                        String address = host.awaitConnection(guid, () -> cancellation != pairingCancellation.get());
+                        if (cancellation != pairingCancellation.get() || !guid.equals(pairedGuid)) {
+                            setStatus("");
+                        } else if (host.isServerConnected()) {
+                            setStatus("Paired with device " + guid);
+                        } else if (address == null || address.isEmpty()) {
+                            completedStartupStatus = "Paired device not found";
+                            setStatus(completedStartupStatus);
+                        } else {
+                            runStart(address, guid, true);
+                        }
                     } catch (Exception e) {
-                        host.logError("Pairing failed", e);
-                        setStatus("Pairing failed: " + safeMessage(e));
+                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                        if (pairingSucceeded) {
+                            startFailed(e);
+                        } else {
+                            host.logError("Pairing failed", e);
+                            setStatus("Pairing failed: " + safeMessage(e));
+                        }
                     } finally {
                         busy.set(false);
                         notifyObserver();
@@ -736,51 +737,15 @@ final class WirelessAdbController {
         }
 
         void start(String endpointText) {
+            if (!busy.compareAndSet(false, true)) return;
             completedStartupStatus = "";
-            if (!busy.compareAndSet(false, true)) {
-                setStatus("Another Wireless debugging operation is still running");
-                return;
-            }
             String[] endpoints = discovery.snapshot();
             String discoveredName = endpointText != null
                     && endpointText.equals(endpoints[3]) ? endpoints[2] : "";
-            setStatus("Connecting to the paired Wireless debugging service…");
             try {
                 worker.execute(() -> {
                     try {
-                        if (pairedGuid.isEmpty()) {
-                            throw new IOException("Pair this device before starting the server");
-                        }
-                        Endpoint endpoint = Endpoint.parse(endpointText);
-                        if (!discoveredName.isEmpty() && !pairedGuid.equals(discoveredName)) {
-                            throw new IOException(
-                                    "Discovered connect service is not the paired device");
-                        }
-                        AdbKeyMaterial identity = AdbKeyMaterial.loadOrCreate(host.keyDirectory());
-                        File starter = host.starterFile();
-                        if (starter == null || !starter.isFile()) {
-                            throw new IOException("Native starter binary is unavailable");
-                        }
-                        String command = buildStarterCommand(starter, host.appVersionCode(), false);
-                        WirelessAdbConnection.Result result = host.connectAndStart(
-                                endpoint.host, endpoint.port, identity, command);
-                        String detail = result.stdout + result.stderr;
-                        if (result.exitCode != 0) {
-                            throw new IOException("Start command exited " + result.exitCode
-                                    + (detail.isEmpty() ? "" : ": " + detail.trim()));
-                        }
-                        completedStartupStatus = "Wireless start command completed successfully"
-                                + (detail.isEmpty() ? "" : "\n" + detail.trim());
-                        setStatus(completedStartupStatus);
-                        host.onStartSucceeded(endpoint.host, endpoint.port);
-                    } catch (WirelessAdbConnection.AdbPairingRequiredException e) {
-                        host.logError("Wireless start requires re-pairing", e);
-                        completedStartupStatus = "Pairing required: " + safeMessage(e);
-                        setStatus(completedStartupStatus);
-                    } catch (Exception e) {
-                        host.logError("Wireless start failed", e);
-                        completedStartupStatus = "Wireless start failed: " + safeMessage(e);
-                        setStatus(completedStartupStatus);
+                        runStart(endpointText, discoveredName, false);
                     } finally {
                         busy.set(false);
                         notifyObserver();
@@ -791,6 +756,49 @@ final class WirelessAdbController {
                 completedStartupStatus = "Wireless start failed: " + safeMessage(error);
                 setStatus(completedStartupStatus);
             }
+        }
+
+        private void runStart(String endpointText, String discoveredName, boolean ifStopped) {
+            setStatus("Connecting to the paired Wireless debugging service…");
+            try {
+                if (pairedGuid.isEmpty()) {
+                    throw new IOException("Pair this device before starting the server");
+                }
+                Endpoint endpoint = Endpoint.parse(endpointText);
+                if (!discoveredName.isEmpty() && !pairedGuid.equals(discoveredName)) {
+                    throw new IOException(
+                            "Discovered connect service is not the paired device");
+                }
+                AdbKeyMaterial identity = AdbKeyMaterial.loadOrCreate(host.keyDirectory());
+                File starter = host.starterFile();
+                if (starter == null || !starter.isFile()) {
+                    throw new IOException("Native starter binary is unavailable");
+                }
+                String command = buildStarterCommand(starter, host.appVersionCode(), ifStopped);
+                WirelessAdbConnection.Result result = host.connectAndStart(
+                        endpoint.host, endpoint.port, identity, command);
+                String detail = result.stdout + result.stderr;
+                if (result.exitCode != 0) {
+                    throw new IOException("Start command exited " + result.exitCode
+                            + (detail.isEmpty() ? "" : ": " + detail.trim()));
+                }
+                completedStartupStatus = "Wireless start command completed successfully"
+                        + (detail.isEmpty() ? "" : "\n" + detail.trim());
+                setStatus(completedStartupStatus);
+                host.onStartSucceeded(endpoint.host, endpoint.port);
+            } catch (WirelessAdbConnection.AdbPairingRequiredException e) {
+                host.logError("Wireless start requires re-pairing", e);
+                completedStartupStatus = "Pairing required: " + safeMessage(e);
+                setStatus(completedStartupStatus);
+            } catch (Exception e) {
+                startFailed(e);
+            }
+        }
+
+        private void startFailed(Exception e) {
+            host.logError("Wireless start failed", e);
+            completedStartupStatus = "Wireless start failed: " + safeMessage(e);
+            setStatus(completedStartupStatus);
         }
 
         synchronized long currentGeneration() {

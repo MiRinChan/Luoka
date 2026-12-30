@@ -19,7 +19,6 @@ data class StartupConfigSnapshot(
     val adbTcpLastPort: Int = -1,
     val stopAfterBootAdbTcp: Boolean = false,
     val disableWirelessAfterStart: Boolean = false,
-    val pairingMode: PairingMode = PairingMode.Notification,
     val tvTcpPort: Int = DEFAULT_ADB_TCP_PORT,
 )
 
@@ -45,7 +44,6 @@ object StartupConfigStore {
     private const val KEY_ADB_TCP_LAST_PORT = "adb_tcp_last_port"
     private const val KEY_STOP_AFTER_BOOT_TCP = "stop_after_boot_adb_tcp"
     private const val KEY_DISABLE_WIRELESS_AFTER_START = "disable_wireless_after_start"
-    private const val KEY_PAIRING_MODE = "pairing_mode"
     private const val KEY_TV_TCP_PORT = "tv_tcp_port"
 
     private const val RESULT_LIMIT = 2048
@@ -100,7 +98,6 @@ object StartupConfigStore {
             adbTcpLastPort = p.getInt(KEY_ADB_TCP_LAST_PORT, -1),
             stopAfterBootAdbTcp = p.getBoolean(KEY_STOP_AFTER_BOOT_TCP, false),
             disableWirelessAfterStart = p.getBoolean(KEY_DISABLE_WIRELESS_AFTER_START, false),
-            pairingMode = PairingMode.fromWire(p.getString(KEY_PAIRING_MODE, "")),
             tvTcpPort = p.getInt(KEY_TV_TCP_PORT, DEFAULT_ADB_TCP_PORT)
                 .takeIf { it in MIN_ADB_TCP_PORT..MAX_ADB_TCP_PORT } ?: DEFAULT_ADB_TCP_PORT,
         )
@@ -191,11 +188,6 @@ object StartupConfigStore {
         migrateLegacyIfNeeded(context).edit()
             .putBoolean(KEY_DISABLE_WIRELESS_AFTER_START, enabled)
             .commit()
-
-    @Synchronized
-    @JvmStatic
-    fun setPairingMode(context: Context, mode: PairingMode): Boolean =
-        migrateLegacyIfNeeded(context).edit().putString(KEY_PAIRING_MODE, mode.wire).commit()
 
     @Synchronized
     @JvmStatic

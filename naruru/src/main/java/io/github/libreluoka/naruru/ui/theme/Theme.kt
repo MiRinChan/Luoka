@@ -146,6 +146,8 @@ object NaruruCorners {
     val methodInset = 10.dp
     private val outerRadius = actionRadius + methodInset
     val action = SmoothCornerShape(actionRadius)
+    val field = NaruruShapes.extraSmall
+    val menu = NaruruShapes.extraSmall
     fun aroundAction(inset: Dp) = SmoothCornerShape(actionRadius + inset)
 
     val promptInset = 20.dp
@@ -155,6 +157,7 @@ object NaruruCorners {
 
     // Material 3 Switch visible track is 32 dp tall (16 dp endcap radius).
     val switchRadius = 16.dp
+    val switchTrack = SmoothCornerShape(switchRadius)
     val settingsSwitchInset = 14.dp
     val settingsOuterRadius = switchRadius + settingsSwitchInset
     val settingsBadgeSize = 36.dp

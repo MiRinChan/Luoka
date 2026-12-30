@@ -126,7 +126,8 @@ final class ManagerTransactions {
             if (!(allowed && onetime)) {
                 LibreLuokaHybridServer.persistGrantForUidWithIdentity(userId, requestUid,
                         allowed ? LibreLuokaHybridServer.FLAG_ALLOWED
-                                : LibreLuokaHybridServer.FLAG_DENIED);
+                                : LibreLuokaHybridServer.FLAG_DENIED,
+                        allowed ? 0 : System.currentTimeMillis() + GrantRecord.DENIAL_COOLDOWN_MILLIS);
             }
         } catch (RuntimeException error) {
             AttachTransactions.sendDispatchRequestPermissionResult(

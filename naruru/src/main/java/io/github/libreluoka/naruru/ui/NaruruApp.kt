@@ -11,10 +11,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.libreluoka.naruru.ApiCompat
 import io.github.libreluoka.naruru.PermissionTouchGuard
-import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -159,19 +160,13 @@ fun NaruruApp(
         }
         val goHome: () -> Unit = {
             if (route == NavRoute.ScriptUi) actions.closeScriptUi()
-            when {
-                route == NavRoute.StartupDetails || route == NavRoute.AdbTcpDetails -> route = NavRoute.Settings
-                route == NavRoute.Home -> showPage(0)
-                else -> route = NavRoute.Home
-            }
+            if (route == NavRoute.Home) showPage(0) else route = backDestination(route)
         }
-        var showWirelessDialog by rememberSaveable { mutableStateOf(false) }
         var method by rememberSaveable { mutableStateOf<StartMethod?>(null) }
         var showStopDialog by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(state.server.connected) {
             if (state.server.connected) {
                 method = null
-                showWirelessDialog = false
             } else {
                 showStopDialog = false
             }
@@ -183,10 +178,22 @@ fun NaruruApp(
                 route = NavRoute.ScriptUi
             } else if (route == NavRoute.ScriptUi) route = NavRoute.Home
         }
-        BackHandler(enabled = route != NavRoute.Home || pager.currentPage == 1, onBack = goHome)
-        BackHandler(enabled = method != null) { method = null }
-
-        val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+        val screen = method ?: route
+        val back: () -> Unit = { if (method != null) method = null else goHome() }
+        PagerBackHandler(pager, enabled = screen == NavRoute.Home && !state.showLogSheet)
+        var pageDirection by remember { mutableStateOf(1) }
+        var logDirection by remember { mutableStateOf(1) }
+        val pages = backTransition(
+            screen, backDestination(screen),
+            enabled = screen != NavRoute.Home && !state.showLogSheet,
+            onEdge = { pageDirection = it },
+            onBack = back,
+        )
+        val logs = backTransition(state.showLogSheet, false, enabled = state.showLogSheet,
+            onEdge = { logDirection = it }) {
+            actions.setLogSheetVisible(false)
+        }
+        val pageStates = rememberSaveableStateHolder()
         val barColor = MaterialTheme.colorScheme.surfaceContainer
         val surface = MaterialTheme.colorScheme.surface
         val top = barInsets.asPaddingValues().calculateTopPadding()
@@ -222,147 +229,155 @@ fun NaruruApp(
             }
         }
         Box(Modifier.fillMaxSize()) {
-            AnimatedContent(
-                targetState = method ?: route,
+            pages.AnimatedContent(
                 transitionSpec = {
-                    val direction = if (targetState == NavRoute.Home) -1 else 1
-                    (slideInHorizontally(tween(280)) { it * direction / 5 } + fadeIn(tween(200))) togetherWith
-                        (slideOutHorizontally(tween(230)) { -it * direction / 7 } + fadeOut(tween(150)))
+                    val returning = targetState == backDestination(initialState)
+                    val transform = if (returning) {
+                        fadeIn(tween(240, easing = LinearEasing), initialAlpha = .9f) togetherWith
+                            backExit(pageDirection)
+                    } else {
+                        (slideInHorizontally(tween(260)) { it / 5 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(220)) { -it / 7 } + fadeOut(tween(150)))
+                    }
+                    transform.apply {
+                        targetContentZIndex = when (targetState) {
+                            NavRoute.Home -> 0f
+                            NavRoute.StartupDetails, NavRoute.AdbTcpDetails -> 2f
+                            else -> 1f
+                        }
+                    }
                 },
-                label = "route-content",
             ) { target ->
-                val title = when (target) {
-                    is StartMethod -> target.title
-                    NavRoute.ScriptDetail -> R.string.script_details
-                    NavRoute.Settings -> R.string.settings_title
-                    NavRoute.StartupDetails -> R.string.settings_startup_details
-                    NavRoute.AdbTcpDetails -> R.string.settings_adb_tcp
-                    else -> null
-                }
-                val useSettingsCanvas = target == NavRoute.ScriptDetail ||
-                    target == NavRoute.Settings ||
-                    target == NavRoute.StartupDetails ||
-                    target == NavRoute.AdbTcpDetails
-                val scaffoldBg = if (useSettingsCanvas) settingsCanvasColor() else MaterialTheme.colorScheme.surface
-                val hasTopBar = title != null || target == NavRoute.ScriptUi
-                Scaffold(
-                    modifier = if (!hasTopBar) Modifier.fillMaxSize() else {
-                        Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)
-                    },
-                    topBar = {
-                        if (target == NavRoute.ScriptUi) {
-                            state.activeScriptUi?.let { ScriptUiBar(it, scriptActions, goHome, scrollBehavior) }
-                        } else if (title != null) {
-                            TopAppBar(
-                                title = { Text(stringResource(title)) },
-                                navigationIcon = {
-                                    IconButton(onClick = { if (target is StartMethod) method = null else goHome() }) {
-                                        Icon(
-                                            Icons.AutoMirrored.Rounded.ArrowBack,
-                                            contentDescription = stringResource(R.string.action_back),
+                pageStates.SaveableStateProvider(target) {
+                    // Keep parent scroll positions, but never reuse a script's input in another session.
+                    if (target != NavRoute.Home && target != NavRoute.Settings) {
+                        DisposableEffect(target) { onDispose { pageStates.removeState(target) } }
+                    }
+                    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+                    val title = when (target) {
+                        is StartMethod -> target.title
+                        NavRoute.ScriptDetail -> R.string.script_details
+                        NavRoute.Settings -> R.string.settings_title
+                        NavRoute.StartupDetails -> R.string.settings_startup_details
+                        NavRoute.AdbTcpDetails -> R.string.settings_adb_tcp
+                        else -> null
+                    }
+                    val useSettingsCanvas = target == NavRoute.ScriptDetail ||
+                        target == NavRoute.Settings ||
+                        target == NavRoute.StartupDetails ||
+                        target == NavRoute.AdbTcpDetails
+                    val scaffoldBg = if (useSettingsCanvas) settingsCanvasColor() else MaterialTheme.colorScheme.surface
+                    val hasTopBar = title != null || target == NavRoute.ScriptUi
+                    Scaffold(
+                        modifier = backCorners().fillMaxSize().then(
+                            if (hasTopBar) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
+                        ),
+                        topBar = {
+                            if (target == NavRoute.ScriptUi) {
+                                state.activeScriptUi?.let { ScriptUiBar(it, scriptActions, goHome, scrollBehavior) }
+                            } else if (title != null) {
+                                TopAppBar(
+                                    title = { Text(stringResource(title)) },
+                                    navigationIcon = {
+                                        IconButton(onClick = back) {
+                                            Icon(
+                                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                                contentDescription = stringResource(R.string.action_back),
+                                            )
+                                        }
+                                    },
+                                    colors = TopAppBarDefaults.topAppBarColors(
+                                        containerColor = scaffoldBg,
+                                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    ),
+                                    scrollBehavior = scrollBehavior,
+                                )
+                            }
+                        },
+                        containerColor = scaffoldBg,
+                        contentWindowInsets = if (!hasTopBar) WindowInsets(0, 0, 0, 0) else BarInsets,
+                    ) { contentPadding ->
+                        when (target) {
+                            is StartMethod -> StartGuide(
+                                method = target, state = state, actions = actions, contentPadding = contentPadding,
+                            )
+                            NavRoute.Home, NavRoute.Apps -> VerticalPager(
+                                state = pager,
+                                pageSpacing = -(headerHeight + top + bottom),
+                                pageNestedScrollConnection = resistance,
+                                modifier = Modifier.fillMaxSize()
+                                    .windowInsetsPadding(barInsets.only(WindowInsetsSides.Horizontal))
+                                    .drawWithContent {
+                                        drawContent()
+                                        val progress = pageProgress()
+                                        drawRect(lerp(surface, barColor, progress), size = Size(size.width, top.toPx()))
+                                        val barHeight = bottom.toPx()
+                                        if (barHeight > 0f && progress < 1f) {
+                                            drawRect(barColor, topLeft = Offset(0f, size.height - barHeight),
+                                                size = Size(size.width, barHeight),
+                                                alpha = (1f - progress * size.height / barHeight).coerceIn(0f, 1f))
+                                        }
+                                    },
+                                flingBehavior = PagerDefaults.flingBehavior(
+                                    state = pager,
+                                    snapAnimationSpec = snap,
+                                    snapPositionalThreshold = 0.32f,
+                                ),
+                            ) { page ->
+                                if (page == 0) {
+                                    HomeScreen(
+                                        state = state,
+                                        actions = actions,
+                                        active = pager.settledPage == 0,
+                                        onSelect = { method = it },
+                                        onStop = { clearFiles = false; showStopDialog = true },
+                                        modifier = Modifier.padding(top = top, bottom = headerHeight + bottom),
+                                    )
+                                } else {
+                                    Column(Modifier.fillMaxSize().padding(top = top)) {
+                                        AppsHeader(
+                                            state = state,
+                                            progress = pageProgress,
+                                            showingApps = pager.currentPage == 1,
+                                            onOpenSettings = { route = NavRoute.Settings },
+                                            onClick = { showPage(1 - pager.currentPage) },
+                                            modifier = Modifier.onSizeChanged { size ->
+                                                headerHeight = with(density) { size.height.toDp() }
+                                            },
+                                        )
+                                        AppsScreen(
+                                            state = state,
+                                            actions = scriptActions,
+                                            contentPadding = PaddingValues(bottom = bottom),
+                                            fadeHeight = headerHeight * 1.5f,
+                                            modifier = Modifier.weight(1f),
                                         )
                                     }
-                                },
-                                colors = TopAppBarDefaults.topAppBarColors(
-                                    containerColor = scaffoldBg,
-                                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                ),
-                                scrollBehavior = scrollBehavior,
-                            )
-                        }
-                    },
-                    containerColor = scaffoldBg,
-                    contentWindowInsets = if (!hasTopBar) WindowInsets(0, 0, 0, 0) else BarInsets,
-                ) { contentPadding ->
-                    when (target) {
-                        is StartMethod -> StartGuide(
-                            method = target, state = state, actions = actions, contentPadding = contentPadding,
-                            onPair = {
-                                if (state.settings.pairingMode == io.github.libreluoka.naruru.PairingMode.Notification &&
-                                    !state.wireless.notificationActive
-                                ) {
-                                    actions.discoverWireless()
-                                }
-                                showWirelessDialog = true
-                            },
-                        )
-                        NavRoute.Home, NavRoute.Apps -> VerticalPager(
-                            state = pager,
-                            pageSpacing = -(headerHeight + top + bottom),
-                            pageNestedScrollConnection = resistance,
-                            modifier = Modifier.fillMaxSize()
-                                .windowInsetsPadding(barInsets.only(WindowInsetsSides.Horizontal))
-                                .drawWithContent {
-                                    drawContent()
-                                    val progress = pageProgress()
-                                    drawRect(lerp(surface, barColor, progress), size = Size(size.width, top.toPx()))
-                                    val barHeight = bottom.toPx()
-                                    if (barHeight > 0f && progress < 1f) {
-                                        drawRect(barColor, topLeft = Offset(0f, size.height - barHeight),
-                                            size = Size(size.width, barHeight),
-                                            alpha = (1f - progress * size.height / barHeight).coerceIn(0f, 1f))
-                                    }
-                                },
-                            flingBehavior = PagerDefaults.flingBehavior(
-                                state = pager,
-                                snapAnimationSpec = snap,
-                                snapPositionalThreshold = 0.32f,
-                            ),
-                        ) { page ->
-                            if (page == 0) {
-                                HomeScreen(
-                                    state = state,
-                                    actions = actions,
-                                    active = pager.settledPage == 0,
-                                    onSelect = { method = it },
-                                    onStop = { clearFiles = false; showStopDialog = true },
-                                    modifier = Modifier.padding(top = top, bottom = headerHeight + bottom),
-                                )
-                            } else {
-                                Column(Modifier.fillMaxSize().padding(top = top)) {
-                                    AppsHeader(
-                                        state = state,
-                                        progress = pageProgress,
-                                        showingApps = pager.currentPage == 1,
-                                        onOpenSettings = { route = NavRoute.Settings },
-                                        onClick = { showPage(1 - pager.currentPage) },
-                                        modifier = Modifier.onSizeChanged { size ->
-                                            headerHeight = with(density) { size.height.toDp() }
-                                        },
-                                    )
-                                    AppsScreen(
-                                        state = state,
-                                        actions = scriptActions,
-                                        onGoHome = { showPage(0) },
-                                        contentPadding = PaddingValues(bottom = bottom),
-                                        fadeHeight = headerHeight * 1.5f,
-                                        modifier = Modifier.weight(1f),
-                                    )
                                 }
                             }
+                            NavRoute.ScriptUi -> state.activeScriptUi?.let {
+                                ScriptUiScreen(it, state, scriptActions, contentPadding)
+                            }
+                            NavRoute.ScriptDetail -> state.scripts.find { it.id == detailId }?.let {
+                                ScriptDetailScreen(it, state.scriptLogEntries, scriptActions, contentPadding)
+                            }
+                            NavRoute.Settings -> SettingsScreen(
+                                state = state,
+                                actions = scriptActions,
+                                onRequestStopServer = { clearFiles = it; showStopDialog = true },
+                                contentPadding = contentPadding,
+                            )
+                            NavRoute.StartupDetails -> StartupDetailsScreen(
+                                state = state,
+                                actions = scriptActions,
+                                contentPadding = contentPadding,
+                            )
+                            NavRoute.AdbTcpDetails -> AdbTcpDetailsScreen(
+                                state = state,
+                                actions = scriptActions,
+                                contentPadding = contentPadding,
+                            )
                         }
-                        NavRoute.ScriptUi -> state.activeScriptUi?.let {
-                            ScriptUiScreen(it, state, scriptActions, contentPadding)
-                        }
-                        NavRoute.ScriptDetail -> state.scripts.find { it.id == detailId }?.let {
-                            ScriptDetailScreen(it, state.scriptLogEntries, scriptActions, contentPadding)
-                        }
-                        NavRoute.Settings -> SettingsScreen(
-                            state = state,
-                            actions = scriptActions,
-                            onRequestStopServer = { clearFiles = it; showStopDialog = true },
-                            contentPadding = contentPadding,
-                        )
-                        NavRoute.StartupDetails -> StartupDetailsScreen(
-                            state = state,
-                            actions = scriptActions,
-                            contentPadding = contentPadding,
-                        )
-                        NavRoute.AdbTcpDetails -> AdbTcpDetailsScreen(
-                            state = state,
-                            actions = scriptActions,
-                            contentPadding = contentPadding,
-                        )
                     }
                 }
             }
@@ -380,15 +395,6 @@ fun NaruruApp(
                     onDismiss = { deleteId = null },
                 )
             }
-            if (showWirelessDialog) {
-                WirelessPairingDialog(
-                    state = state.wireless,
-                    server = state.server,
-                    actions = actions,
-                    pairingMode = state.settings.pairingMode,
-                    onDismiss = { showWirelessDialog = false },
-                )
-            }
             if (showStopDialog) {
                 ConfirmationDialog(
                     clear = clearFiles,
@@ -399,13 +405,14 @@ fun NaruruApp(
                     onDismiss = { showStopDialog = false },
                 )
             }
-            AnimatedVisibility(
-                visible = state.showLogSheet,
+            logs.AnimatedVisibility(
+                visible = { it },
                 enter = slideInHorizontally(tween(280)) { it / 4 } + fadeIn(tween(190)),
-                exit = slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(160)),
+                exit = backExit(logDirection),
                 modifier = Modifier.zIndex(1f),
             ) {
                 DiagnosticsSheet(
+                    modifier = backCorners(),
                     state = state,
                     onCopy = actions::copyText,
                     onOpenScript = actions::openScript,

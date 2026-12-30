@@ -230,18 +230,6 @@ private fun RishScriptUiPreview() {
     )
 }
 
-@Preview(name = "Wireless Pairing Sheet", showBackground = true, widthDp = 400)
-@Composable
-private fun WirelessDialogPreview() {
-    NaruruTheme(dynamicColor = false) {
-        WirelessPairingDialog(
-            state = WirelessAdbState(notificationActive = true),
-            actions = NaruruActions.Empty,
-            onDismiss = {},
-        )
-    }
-}
-
 @Preview(name = "Tablet", showBackground = true, widthDp = 1024, heightDp = 720)
 @Composable
 private fun HomeTabletPreview() {
@@ -299,30 +287,6 @@ private fun PermissionDialogErrorPreview() {
                 onCancel = {},
             )
         }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun WirelessFoundPreview() {
-    NaruruTheme(dynamicColor = false) {
-        WirelessPairingDialog(WirelessAdbState(notificationActive = true, pairingEndpoint = "127.0.0.1:35001"), NaruruActions.Empty, {})
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun WirelessNotificationsOffPreview() {
-    NaruruTheme(dynamicColor = false) {
-        WirelessPairingDialog(WirelessAdbState(notificationsEnabled = false), NaruruActions.Empty, {})
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun WirelessPairedPreview() {
-    NaruruTheme(dynamicColor = false) {
-        WirelessPairingDialog(WirelessAdbState(pairedGuid = "adb-test", status = "Paired with device adb-test"), NaruruActions.Empty, {})
     }
 }
 

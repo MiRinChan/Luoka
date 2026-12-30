@@ -6,7 +6,7 @@
     <!-- Permission dialog -->
     <string name="permission_access_title">%1$s wants to access Luoka</string>
     <string name="permission_access_warning">If you allow access, %1$s can access &lt;b&gt;your screen, your photos, your chat history, and your bank account information&lt;/b&gt;. While you sleep, it can &lt;b&gt;tap the screen, send messages, and change settings&lt;/b&gt;.</string>
-    <string name="permission_access_duration">After allowing, you can revoke access in Luoka.</string>
+    <string name="permission_access_duration">You can revoke access in Luoka. If you deny access, the app can ask again in 30 minutes.</string>
     <string name="permission_obscured">This window is obscured. Close any overlays and try again.</string>
     <string name="permission_action_allow">Allow</string>
     <string name="permission_action_dont_allow">Don\'t allow</string>
@@ -19,22 +19,17 @@
     <string name="root_startup_notification">Restoring your privileged service. The result will appear in the startup log.</string>
 
     <!-- Wireless pairing service & dialog -->
-    <string name="home_count_short">%1$d items</string>
+    <plurals name="home_count_short">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
     <string name="home_connection_recovery">Try starting Luoka again. If it still fails, check the service logs.</string>
     <string name="home_stale_server_recovery">Luoka was reinstalled with a new app ID, so the running server rejects it. Restart via Root to replace the old process, or stop it from ADB.</string>
     <string name="wireless_search_pairing">Searching for pairing service</string>
     <string name="wireless_found_pairing">Pairing service found</string>
     <string name="wireless_finding_paired">Looking for the paired device…</string>
     <string name="wireless_not_found">Device not found. Check Wi-Fi and Wireless debugging, then try again.</string>
-    <string name="wireless_pair_success">Paired. Return to Luoka and tap Start.</string>
     <string name="home_wireless_paired">Paired · Wi-Fi required</string>
-    <string name="wireless_reply_step">Keep the dialog open. Pull down the notification shade, tap “Enter pairing code” in the Luoka notification and send the 6 digits.</string>
-    <string name="wireless_running_step">Luoka is already running. After pairing, you can close the notification.</string>
-    <string name="wireless_start_step">After pairing, return to Luoka and tap Start. After a reboot, just start again.</string>
-    <string name="wireless_enable_notifications">Enable pairing notifications</string>
-    <string name="wireless_inactive">Search stopped</string>
-    <string name="wireless_help">Trouble pairing?</string>
-    <string name="wireless_troubleshooting">To enable Developer options, tap Build number seven times in About phone. If the search stalls, check Wi-Fi and allow Luoka to use the local network, run in the background and show pairing notifications.</string>
     <string name="wireless_found">Found device: %1$s</string>
     <string name="wireless_paired">Device paired</string>
     <string name="wireless_searching">Looking for wireless debugging services…</string>
@@ -58,11 +53,7 @@
     <string name="wireless_pairing_busy">Pairing with this device…</string>
     <string name="wireless_pairing_invalid_code">Enter the six digits from the pairing window.</string>
     <string name="wireless_pairing_expired">Pairing session expired. Discover services again.</string>
-    <string name="wireless_pairing_cancelled">Pairing discovery cancelled.</string>
-    <string name="wireless_connect_endpoint">Connect endpoint (host:port)</string>
-    <string name="wireless_discover_button">Search again</string>
-    <string name="wireless_dialog_guidance">Connect to Wi-Fi. In Developer options, turn on Wireless debugging and tap “Pair device with pairing code”.</string>
-    <string name="wireless_pair_button">Pair</string>
+    <string name="wireless_pair_button">Open settings and pair</string>
 
     <!-- Top bar and common actions -->
     <string name="action_back">Back</string>
@@ -115,7 +106,6 @@
     <string name="app_mode_module">Module</string>
     <string name="apps_empty_title">No scripts or apps yet</string>
     <string name="apps_empty_body">Imported scripts and apps that request access appear here.</string>
-    <string name="apps_offline_body">Start the Luoka server first to manage authorized apps.</string>
     <string name="apps_go_home">Back to Home</string>
 
     <!-- Settings screen -->
@@ -192,14 +182,17 @@
     <string name="guide_wifi_body">Connect to Wi-Fi and turn on Wireless debugging in Developer options.</string>
     <string name="guide_open_settings">Open settings</string>
     <string name="guide_pair">Pair this device</string>
-    <string name="guide_pair_body">Start pairing here. Keep the system code dialog open and reply to the Luoka notification with the six digits.</string>
+    <string name="guide_pair_body">In Wireless debugging, tap “Pair device with pairing code”. Keep the code visible and reply to the Luoka notification with the six digits. Luoka starts automatically.</string>
     <string name="guide_paired">Already paired. You can skip this step.</string>
     <string name="guide_pair_again">Pair again</string>
     <string name="guide_launch">Start Luoka</string>
     <string name="guide_done">Done</string>
     <string name="check_service">Checking Luoka service…</string>
     <string name="show_methods">Show startup options</string>
-    <string name="home_items">%1$d scripts &amp; apps</string>
+    <plurals name="home_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d scripts &amp; apps</item>
+    </plurals>
     <string name="logs_notify">Notifications</string>
     <string name="logs_notify_tag">NOTIFY</string>
     <string name="logs_filter_all">All</string>
@@ -255,7 +248,7 @@
     <string name="script_ui_enabled">Enabled</string>
     <string name="script_ui_disabled">Disabled</string>
 
-    <!-- Boot startup, Watchdog, ADB TCP, reminders & pairing mode -->
+    <!-- Boot startup, Watchdog, ADB TCP, reminders -->
     <string name="common_save">Save</string>
     <string name="settings_save_failed">Could not save setting. Please try again.</string>
     <string name="settings_boot_auto_start">Start on boot</string>
@@ -341,12 +334,6 @@
     <string name="settings_disable_wireless_after_start_desc">Automatically disables Wireless debugging after a successful start.</string>
     <string name="settings_disable_wireless_permission_hint">Requires WRITE_SECURE_SETTINGS or a connected server; failures do not fail startup.</string>
 
-    <string name="settings_pairing_mode">Pairing method</string>
-    <string name="pairing_mode_notification">Notification</string>
-    <string name="pairing_mode_notification_desc">Reply with the 6-digit code in the notification shade.</string>
-    <string name="pairing_mode_dialog">In-app dialog</string>
-    <string name="pairing_mode_dialog_desc">Enter the pairing endpoint and 6-digit code inside Luoka.</string>
-    <string name="wireless_pairing_endpoint">Pairing endpoint (host:port)</string>
 
     <string name="settings_tv_pairing_accessibility">TV pairing accessibility helper</string>
     <string name="settings_tv_pairing_accessibility_desc">Enable in Accessibility settings to read the pairing dialog on Android TV.</string>
@@ -362,7 +349,6 @@
     <string name="adb_tcp_already_closed">ADB TCP port is already closed.</string>
     <string name="adb_tcp_closed_port">Closed ADB TCP port %1$d.</string>
     <string name="adb_tcp_close_failed">Could not close ADB TCP port %1$d: %2$s</string>
-    <string name="guide_pair_dialog_body">Enter the pairing endpoint and six-digit code from Developer options in the dialog below.</string>
     <string name="boot_result_skipped_secondary">Skipped: secondary user</string>
     <string name="boot_result_disabled">Skipped: boot auto-start disabled</string>
     <string name="boot_result_started_root">Started via root</string>

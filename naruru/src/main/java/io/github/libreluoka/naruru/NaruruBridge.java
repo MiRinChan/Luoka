@@ -895,8 +895,8 @@ public class NaruruBridge {
         return WirelessAdbController.snapshot();
     }
 
-    public static void discoverWirelessAdb(Activity activity) {
-        WirelessAdbController.discover(activity);
+    public static boolean discoverWirelessAdb(Activity activity) {
+        return WirelessAdbController.discover(activity);
     }
 
     public static void startWirelessAdb(Context context, String endpoint) {

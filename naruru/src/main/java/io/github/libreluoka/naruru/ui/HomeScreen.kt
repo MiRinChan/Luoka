@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -52,7 +53,7 @@ internal fun ConnectionCheck(waiting: Boolean, onSkip: () -> Unit) {
                 if (waiting) {
                     Spacer(Modifier.height(16.dp))
                     Text(checkingDesc)
-                    TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = 48.dp)) {
+                    TextButton(onClick = onSkip, modifier = Modifier.heightIn(min = 48.dp), shape = NaruruCorners.action) {
                         Text(stringResource(R.string.show_methods))
                     }
                 }
@@ -84,11 +85,6 @@ fun HomeScreen(
             if (connected) {
                 Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
                     RunningBanner(state, onStop)
-                    BackgroundReminderBanner(
-                        state = state,
-                        actions = actions,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
                     ServiceLogView(
                         state, actions::copyText, modifier = Modifier.weight(1f), active = active,
                         onOpenFullLogs = { actions.setLogSheetVisible(true) },
@@ -96,7 +92,7 @@ fun HomeScreen(
                     )
                 }
             } else {
-                StartMenu(state, actions, onSelect, onOpenLogs = { actions.setLogSheetVisible(true) })
+                StartMenu(state, onSelect, onOpenLogs = { actions.setLogSheetVisible(true) })
             }
         }
     }
@@ -141,7 +137,6 @@ private fun RunningBanner(state: NaruruUiState, onStop: () -> Unit) {
 @Composable
 private fun StartMenu(
     state: NaruruUiState,
-    actions: NaruruActions,
     onSelect: (StartMethod) -> Unit,
     onOpenLogs: () -> Unit,
 ) {
@@ -155,11 +150,6 @@ private fun StartMenu(
         Text(stringResource(R.string.home_start_via),
             Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).semantics { heading() },
             style = MaterialTheme.typography.displaySmall)
-        BackgroundReminderBanner(
-            state = state,
-            actions = actions,
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
-        )
         order.forEachIndexed { index, method ->
             if (index > 0) {
                 HorizontalDivider(Modifier.padding(start = 64.dp), color = colors.outlineVariant)
@@ -220,6 +210,7 @@ private fun StartMenu(
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(
+                            shape = NaruruCorners.action,
                             onClick = onOpenLogs,
                             colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer),
                             modifier = Modifier.heightIn(min = 48.dp),
@@ -259,7 +250,7 @@ internal fun AppsHeader(
             val compact = maxWidth < 300.dp * LocalDensity.current.fontScale
             Row(
                 modifier = Modifier.widthIn(max = HomeMaxWidth).fillMaxWidth()
-                    .padding(end = 8.dp, top = 2.dp, bottom = 2.dp),
+                    .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -301,9 +292,9 @@ internal fun AppsHeader(
                         val showCount = state.server.connected || visibleCount > 0
                         Text(
                             text = if (showCount && compact) {
-                                stringResource(R.string.home_count_short, visibleCount)
+                                pluralStringResource(R.plurals.home_count_short, visibleCount, visibleCount)
                             } else if (showCount) {
-                                stringResource(R.string.home_items, visibleCount)
+                                pluralStringResource(R.plurals.home_items, visibleCount, visibleCount)
                             } else if (compact) {
                                 stringResource(R.string.apps_short)
                             } else {
@@ -321,13 +312,14 @@ internal fun AppsHeader(
                         tint = colors.onSurfaceVariant,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowUp,
-                    contentDescription = null,
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier.graphicsLayer { rotationZ = 180f * progress() },
-                )
+                IconButton(onClick = onClick) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = destination,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.graphicsLayer { rotationZ = 180f * progress() },
+                    )
+                }
             }
         }
     }

@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -119,19 +121,50 @@ fun LuokaSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Switch(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        modifier = modifier,
-        enabled = enabled,
-        thumbContent = {
-            Icon(
-                imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
-                contentDescription = null,
-                modifier = Modifier.size(SwitchDefaults.IconSize),
-            )
-        },
-    )
+    // Material draws the thumb and handles input. Its track has a fixed capsule shape.
+    val colors = SwitchDefaults.colors()
+    val track = when {
+        enabled && checked -> colors.checkedTrackColor
+        enabled -> colors.uncheckedTrackColor
+        checked -> colors.disabledCheckedTrackColor
+        else -> colors.disabledUncheckedTrackColor
+    }
+    val border = when {
+        enabled && checked -> colors.checkedBorderColor
+        enabled -> colors.uncheckedBorderColor
+        checked -> colors.disabledCheckedBorderColor
+        else -> colors.disabledUncheckedBorderColor
+    }
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(52.dp, NaruruCorners.switchRadius * 2)
+                .background(track, NaruruCorners.switchTrack)
+                .border(2.dp, border, NaruruCorners.switchTrack),
+        )
+        Switch(
+            modifier = modifier,
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = colors.copy(
+                checkedTrackColor = Color.Transparent,
+                uncheckedTrackColor = Color.Transparent,
+                disabledCheckedTrackColor = Color.Transparent,
+                disabledUncheckedTrackColor = Color.Transparent,
+                checkedBorderColor = Color.Transparent,
+                uncheckedBorderColor = Color.Transparent,
+                disabledCheckedBorderColor = Color.Transparent,
+                disabledUncheckedBorderColor = Color.Transparent,
+            ),
+            enabled = enabled,
+            thumbContent = {
+                Icon(
+                    imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                )
+            },
+        )
+    }
 }
 
 @Composable

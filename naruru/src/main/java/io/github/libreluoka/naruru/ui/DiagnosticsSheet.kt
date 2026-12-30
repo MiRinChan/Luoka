@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import io.github.libreluoka.naruru.R
 import io.github.libreluoka.naruru.ui.theme.MonoFontFamily
 import io.github.libreluoka.naruru.ui.theme.MonoSizes
+import io.github.libreluoka.naruru.ui.theme.NaruruCorners
 import kotlinx.coroutines.delay
 
 @Composable
@@ -141,10 +142,16 @@ internal fun LogLine(
 }
 
 @Composable
-fun DiagnosticsSheet(state: NaruruUiState, onCopy: (String) -> Unit, onDismiss: () -> Unit, onOpenScript: ((String) -> Unit)? = null) {
+fun DiagnosticsSheet(
+    state: NaruruUiState,
+    onCopy: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onOpenScript: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     val edgeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val bottomPadding = edgeInsets.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         ServiceLogView(
             state = state,
             onCopy = onCopy,
@@ -186,8 +193,9 @@ internal fun ServiceLogView(
     val nowMs = rememberClockMillis(active && isHome)
     val isHomeNotifyOnly = isHome && filterLevel == LogFilterLevel.Notify
     LaunchedEffect(query, filterLevel) { list.scrollToItem(0) }
-    BackHandler(enabled = active && (searching || onDismiss != null)) {
-        if (searching) { searching = false; query = "" } else onDismiss?.invoke()
+    BackHandler(enabled = active && searching) {
+        searching = false
+        query = ""
     }
     Column(modifier.fillMaxSize()) {
         if (isHome) {
@@ -226,7 +234,7 @@ internal fun ServiceLogView(
             }
             AnimatedVisibility(searching) {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    singleLine = true, placeholder = { Text(stringResource(R.string.logs_search)) })
+                    shape = NaruruCorners.field, singleLine = true, placeholder = { Text(stringResource(R.string.logs_search)) })
             }
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
@@ -343,7 +351,7 @@ private fun LevelMenu(level: LogFilterLevel, select: (LogFilterLevel) -> Unit) {
             Text(stringResource(level.label), style = MaterialTheme.typography.titleSmall)
             Icon(Icons.Rounded.KeyboardArrowDown, null)
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }, shape = NaruruCorners.menu) {
             LogFilterLevel.entries.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(stringResource(option.label)) },

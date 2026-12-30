@@ -39,10 +39,18 @@ import kotlinx.coroutines.launch
 class NaruruActivity : ComponentActivity() {
     private lateinit var viewModel: NaruruViewModel
     private var connectionSearch: Job? = null
-    private var returningFromNotifications = false
     private val localNetworkLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) findPairedConnection() else WirelessAdbController.localNetworkDenied()
+        }
+
+    private val pairingNetworkLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) continuePairing() else WirelessAdbController.localNetworkDenied()
+        }
+    private val pairingSettingsLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            continuePairing()
         }
 
     private var notificationPermissionRequested = false
@@ -97,8 +105,19 @@ class NaruruActivity : ComponentActivity() {
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            continuePairing()
+        }
+
+    private fun continuePairing() {
+        if (viewModel.uiState.server.connected || viewModel.uiState.wireless.busy) return
+        if (WirelessPairingService.canNotify(this) && Build.VERSION.SDK_INT >= 37 &&
+            checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pairingNetworkLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        } else {
             viewModel.discoverWireless(this)
         }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -161,10 +180,6 @@ class NaruruActivity : ComponentActivity() {
         viewModel.refreshSystemState()
         // Background activity launch rules can block the permission dialog; recover it here.
         NaruruBridge.showPendingRequestDialogIfAny(this)
-        if (returningFromNotifications) {
-            returningFromNotifications = false
-            if (WirelessPairingService.canNotify(this)) viewModel.discoverWireless(this)
-        }
     }
 
     override fun onDestroy() {
@@ -211,23 +226,6 @@ class NaruruActivity : ComponentActivity() {
         }
     }
 
-    // WirelessAdbController requests local network access with the platform request code API.
-    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<String>,
-        grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == WirelessAdbController.PERMISSION_REQUEST) {
-            WirelessAdbController.onPermissionResult(
-                this,
-                grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED,
-            )
-        }
-    }
-
-    /** Binds UI events to the ViewModel, supplying this Activity where the bridge needs one. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -256,28 +254,25 @@ class NaruruActivity : ComponentActivity() {
     private inner class ActivityActions : NaruruActions {
         override fun startRoot() = viewModel.startRoot()
         override fun openDeveloperOptions() = viewModel.openDeveloperOptions(this@NaruruActivity)
-        override fun openPairingNotifications() {
-            val intent = ApiCompat.notificationSettingsIntent(this@NaruruActivity)
-            returningFromNotifications = true
-            runCatching { startActivity(intent) }
-        }
         override fun discoverWireless() {
             connectionSearch?.cancel()
-            if (!SystemEnvironment.supportsTlsWirelessDebugging(this@NaruruActivity)) {
-                viewModel.discoverWireless(this@NaruruActivity)
-                return
-            }
-            if (Build.VERSION.SDK_INT >= 33 &&
-                !notificationPermissionRequested &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                notificationPermissionRequested = true
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                viewModel.discoverWireless(this@NaruruActivity)
+            val activity = this@NaruruActivity
+            when {
+                Build.VERSION.SDK_INT >= 33 && !notificationPermissionRequested &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED -> {
+                    notificationPermissionRequested = true
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                !WirelessPairingService.canNotify(activity) -> {
+                    try {
+                        pairingSettingsLauncher.launch(ApiCompat.notificationSettingsIntent(activity))
+                    } catch (_: ActivityNotFoundException) {
+                        viewModel.discoverWireless(activity)
+                    }
+                }
+                else -> continuePairing()
             }
         }
-        override fun updateConnectEndpoint(value: String) = viewModel.updateConnectEndpoint(value)
         override fun startWireless() {
             val wireless = viewModel.uiState.wireless
             if (!wireless.isPaired || wireless.busy || connectionSearch?.isActive == true) return
@@ -340,11 +335,7 @@ class NaruruActivity : ComponentActivity() {
         override fun setStopAfterBootAdbTcp(enabled: Boolean) = viewModel.setStopAfterBootAdbTcp(enabled)
         override fun setDisableWirelessAfterStart(enabled: Boolean) =
             viewModel.setDisableWirelessAfterStart(enabled)
-        override fun setPairingMode(mode: PairingMode) = viewModel.setPairingMode(mode)
         override fun setTvTcpPort(port: Int, restartNow: Boolean) = viewModel.setTvTcpPort(port, restartNow)
-        override fun pairWithCode(endpoint: String, code: String) = viewModel.pairWithCode(endpoint, code)
-        override fun startDialogPairingDiscovery() = viewModel.startDialogPairingDiscovery()
-        override fun stopDialogPairingDiscovery() = viewModel.stopDialogPairingDiscovery()
         override fun openBatteryOptimizationSettings() {
             val requestIntent = Intent(
                 Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,

@@ -112,7 +112,7 @@ internal fun ScriptUiScreen(ui: ScriptUiSessionState, state: NaruruUiState, acti
             when {
                 ui.error != null -> item {
                     StatusBanner(ui.error, isError = true)
-                    Button({ actions.retryScriptUi(ui.scriptId) }, Modifier.padding(top = 12.dp).heightIn(min = 48.dp)) {
+                    Button({ actions.retryScriptUi(ui.scriptId) }, Modifier.padding(top = 12.dp).heightIn(min = 48.dp), shape = NaruruCorners.action) {
                         Text(stringResource(R.string.permission_action_retry))
                     }
                 }
@@ -137,7 +137,7 @@ internal fun ScriptUiScreen(ui: ScriptUiSessionState, state: NaruruUiState, acti
                         Text(ui.scriptId, fontFamily = MonoFontFamily, fontSize = MonoSizes.small)
                     }
                     item {
-                        Button({ actions.runScriptNow(ui.scriptId) }, Modifier.heightIn(min = 48.dp), enabled = enabled) {
+                        Button({ actions.runScriptNow(ui.scriptId) }, Modifier.heightIn(min = 48.dp), enabled = enabled, shape = NaruruCorners.action) {
                             Text(stringResource(R.string.script_ui_run))
                         }
                     }
@@ -362,9 +362,9 @@ private fun Widget(node: Node, ui: ScriptUiSessionState, actions: NaruruActions)
                     revision++
                     emit("change", node.id, ScriptInputEdit(revision, text))
                 }, Modifier.fillMaxWidth(), enabled = ui.running, label = { Text(node.label) },
-                    placeholder = { Text(node.placeholder) })
+                    shape = NaruruCorners.field, placeholder = { Text(node.placeholder) })
                 node.submitLabel?.let {
-                    FilledTonalButton({ emit("submit", node.id, text) }, touch, enabled = ui.running) { Text(it) }
+                    FilledTonalButton({ emit("submit", node.id, text) }, touch, enabled = ui.running, shape = NaruruCorners.action) { Text(it) }
                 }
             }
         }

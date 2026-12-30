@@ -30,9 +30,9 @@ internal fun StartGuide(
     state: NaruruUiState,
     actions: NaruruActions,
     contentPadding: PaddingValues,
-    onPair: () -> Unit,
 ) {
     val wireless = state.wireless
+    val showWirelessStart = wireless.isPaired && !wireless.busy
     val ready = !state.rootStarting && !wireless.busy && !state.server.connected
     Box(Modifier.fillMaxSize().consumeWindowInsets(contentPadding), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -65,6 +65,7 @@ internal fun StartGuide(
                         )
                         if (state.rootFailed) {
                             TextButton(
+                                shape = NaruruCorners.action,
                                 onClick = { actions.setLogSheetVisible(true) },
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
@@ -92,38 +93,42 @@ internal fun StartGuide(
                             )
                         } else {
                             GuideBody(R.string.guide_wifi_body)
-                            GuideButton(R.string.guide_open_settings, ready, actions::openDeveloperOptions)
+                            if (wireless.isPaired) {
+                                GuideButton(R.string.guide_open_settings, ready, actions::openDeveloperOptions)
+                            }
                         }
                     }
                     GuideStep(2, R.string.guide_pair) {
-                        GuideBody(
-                            when {
-                                wireless.isPaired -> R.string.guide_paired
-                                state.settings.pairingMode == io.github.libreluoka.naruru.PairingMode.Dialog ->
-                                    R.string.guide_pair_dialog_body
-                                else -> R.string.guide_pair_body
-                            },
+                        GuideBody(if (wireless.isPaired) R.string.guide_paired else R.string.guide_pair_body)
+                        GuideButton(
+                            if (wireless.isPaired) R.string.guide_pair_again else R.string.wireless_pair_button,
+                            ready && tlsSupported, actions::discoverWireless,
                         )
-                        GuideButton(if (wireless.isPaired) R.string.guide_pair_again else R.string.wireless_pair_button,
-                            ready && tlsSupported, onPair)
-                    }
-                    GuideStep(3, R.string.guide_launch) {
-                        if (wireless.showProgressOrError) {
+                        if (wireless.showProgressOrError || wireless.notificationActive) {
+                            val status = when (wireless.pairingStage) {
+                                PairingStage.Searching -> stringResource(R.string.wireless_search_pairing)
+                                PairingStage.Found -> stringResource(R.string.wireless_found_pairing)
+                                else -> wireless.displayStatus()
+                            }
                             Text(
-                                wireless.displayStatus(),
+                                status,
                                 color = if (wireless.statusIsError) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             )
                         }
-                        GuideButton(R.string.home_action_start, ready && tlsSupported && wireless.isPaired, actions::startWireless)
+                    }
+                    if (showWirelessStart) {
+                        GuideStep(3, R.string.guide_launch) {
+                            GuideButton(R.string.home_action_start, ready && tlsSupported, actions::startWireless)
+                        }
                     }
                 }
             }
             GuideStep(when (method) {
                 StartMethod.Root -> 2
                 StartMethod.Computer -> 3
-                StartMethod.Wireless -> 4
+                StartMethod.Wireless -> if (showWirelessStart) 4 else 3
             }, R.string.guide_done, last = true)
         }
     }

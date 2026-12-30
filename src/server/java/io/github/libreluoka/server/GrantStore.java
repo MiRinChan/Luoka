@@ -107,6 +107,12 @@ final class GrantStore implements DurableGrantController.RuntimeSnapshot {
 
     int checkAttachPermission(int userId, int uid, String packageName, String signingDigest,
             int serverMode) {
+        return checkAttachPermission(userId, uid, packageName, signingDigest, serverMode,
+                System.currentTimeMillis());
+    }
+
+    int checkAttachPermission(int userId, int uid, String packageName, String signingDigest,
+            int serverMode, long nowMillis) {
         if (!isValidServerMode(serverMode)) {
             return DECISION_UNKNOWN_DENIED;
         }
@@ -119,7 +125,8 @@ final class GrantStore implements DurableGrantController.RuntimeSnapshot {
             case GrantRecord.FLAG_ALLOWED:
                 return DECISION_ALLOWED;
             case GrantRecord.FLAG_DENIED:
-                return DECISION_DENIED;
+                return record.retryAfterMillis != 0 && nowMillis >= record.retryAfterMillis
+                        ? DECISION_UNKNOWN_DENIED : DECISION_DENIED;
             case GrantRecord.FLAG_HIDDEN:
                 return DECISION_HIDDEN;
             default:

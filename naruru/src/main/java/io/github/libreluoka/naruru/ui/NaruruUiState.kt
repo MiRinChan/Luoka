@@ -8,24 +8,24 @@ import io.github.libreluoka.naruru.BackgroundReminderPolicy
 import io.github.libreluoka.naruru.BackgroundReminders
 import io.github.libreluoka.naruru.DEFAULT_ADB_TCP_PORT
 import io.github.libreluoka.naruru.LastStartMethod
-import io.github.libreluoka.naruru.PairingMode
 import io.github.libreluoka.naruru.scripts.ScriptUiSessionState
 
 private val BUILD_CODE_REGEX = Regex("""\bbuild=(\d+)""")
 
-const val APP_VERSION_NAME = "0.2.7"
+const val APP_VERSION_NAME = "0.2.8"
 const val APP_PACKAGE_NAME = "moe.shizuku.privileged.api"
 
 // Resolve the installed base APK on the device. The starter defaults to background mode and --all.
 const val ADB_START_COMMAND =
     "adb shell 'p=\$(pm path $APP_PACKAGE_NAME) && p=\${p#package:} && exec \${p%%/base.apk*}/lib/*/libluoka_starter.so'"
 
-/** Single-stack destinations navigated from Home. */
-enum class NavRoute { Home, Apps, Settings, StartupDetails, AdbTcpDetails, ScriptDetail, ScriptUi }
+sealed interface ManagerScreen
+
+enum class NavRoute : ManagerScreen { Home, Apps, Settings, StartupDetails, AdbTcpDetails, ScriptDetail, ScriptUi }
 
 enum class ThemeMode { System, Dark, Light }
 
-enum class StartMethod(val id: Int) {
+enum class StartMethod(val id: Int) : ManagerScreen {
     Wireless(0), Root(1), Computer(2);
 
     companion object {
@@ -118,6 +118,8 @@ data class WirelessAdbState(
     internal val pairingStage: PairingStage
         get() = when {
             busy -> PairingStage.Busy
+            isPaired && (statusKind == WirelessStatus.Started ||
+                statusKind == WirelessStatus.NotFound || statusKind == WirelessStatus.StartFailed) -> PairingStage.Paired
             !notificationActive && isPaired && (statusKind == WirelessStatus.Paired || statusKind == WirelessStatus.Waiting) -> PairingStage.Paired
             !notificationsEnabled -> PairingStage.Notifications
             !notificationActive || statusKind == WirelessStatus.DiscoveryFailed -> PairingStage.Retry
@@ -159,7 +161,6 @@ data class SettingsState(
     val adbTcpCustomPort: Int = DEFAULT_ADB_TCP_PORT,
     val stopAfterBootAdbTcp: Boolean = false,
     val disableWirelessAfterStart: Boolean = false,
-    val pairingMode: PairingMode = PairingMode.Notification,
     val tvTcpPort: Int = DEFAULT_ADB_TCP_PORT,
 )
 
@@ -255,8 +256,6 @@ interface NaruruActions {
     fun startRoot()
     fun openDeveloperOptions()
     fun discoverWireless()
-    fun openPairingNotifications()
-    fun updateConnectEndpoint(value: String)
     fun startWireless()
     fun copyText(text: String)
     fun setLogSheetVisible(visible: Boolean)
@@ -288,11 +287,7 @@ interface NaruruActions {
     fun setAdbTcpCustomPort(port: Int) = Unit
     fun setStopAfterBootAdbTcp(enabled: Boolean) = Unit
     fun setDisableWirelessAfterStart(enabled: Boolean) = Unit
-    fun setPairingMode(mode: PairingMode) = Unit
     fun setTvTcpPort(port: Int, restartNow: Boolean) = Unit
-    fun pairWithCode(endpoint: String, code: String) = Unit
-    fun startDialogPairingDiscovery() = Unit
-    fun stopDialogPairingDiscovery() = Unit
     fun openBatteryOptimizationSettings() = Unit
     fun openNotificationChannelSettings() = Unit
     fun openAccessibilitySettings() = Unit
@@ -305,8 +300,6 @@ interface NaruruActions {
         override fun startRoot() = Unit
         override fun openDeveloperOptions() = Unit
         override fun discoverWireless() = Unit
-        override fun openPairingNotifications() = Unit
-        override fun updateConnectEndpoint(value: String) = Unit
         override fun startWireless() = Unit
         override fun copyText(text: String) = Unit
         override fun setLogSheetVisible(visible: Boolean) = Unit

@@ -9,6 +9,7 @@ public final class GrantPersistenceTest {
     public static void main(String[] args) throws Exception {
         testThreeRecordLoadThenSingleUpdateKeepsThree();
         testOneTimeDiscarded();
+        testPromptDenialCooldown();
         testMalformedRecordDiscardedWhileValidRecordsLoad();
         testDirectorySyncFailurePreservesRuntimeSnapshot();
         testDirectorySyncFailureRestoresTargetBytes();
@@ -34,6 +35,29 @@ public final class GrantPersistenceTest {
                 new GrantRecord(0, 10002, "app.two", "sha256:two",
                         GrantRecord.MODE_SHELL, GrantRecord.FLAG_ALLOWED)));
         assertEquals(3, new GrantPersistence(path.toFile()).load(GrantRecord.MODE_SHELL).records.size());
+    }
+
+    private static void testPromptDenialCooldown() throws Exception {
+        Path path = Files.createTempDirectory("grants").resolve("grants.txt");
+        GrantPersistence disk = new GrantPersistence(path.toFile());
+        long start = 1700000000000L;
+        GrantRecord denial = new GrantRecord(0, 10001, "app.one", "digest", GrantRecord.MODE_SHELL,
+                GrantRecord.FLAG_DENIED, start + GrantRecord.DENIAL_COOLDOWN_MILLIS);
+        disk.replaceExact(denial);
+        GrantRecord restored = new GrantPersistence(path.toFile()).load(GrantRecord.MODE_SHELL)
+                .records.get(0);
+        assertTrue(denial.equals(restored));
+        GrantStore store = new GrantStore();
+        store.updateExact(restored);
+        long deadline = start + 1800000L;
+        assertEquals(GrantStore.DECISION_DENIED, store.checkAttachPermission(
+                0, 10001, "app.one", "digest", GrantRecord.MODE_SHELL, deadline - 1));
+        assertEquals(GrantStore.DECISION_UNKNOWN_DENIED, store.checkAttachPermission(
+                0, 10001, "app.one", "digest", GrantRecord.MODE_SHELL, deadline));
+        store.updateExact(new GrantRecord(0, 10001, "app.one", "digest", GrantRecord.MODE_SHELL,
+                GrantRecord.FLAG_DENIED));
+        assertEquals(GrantStore.DECISION_DENIED, store.checkAttachPermission(
+                0, 10001, "app.one", "digest", GrantRecord.MODE_SHELL, deadline + 1));
     }
 
     private static void testOneTimeDiscarded() throws Exception {

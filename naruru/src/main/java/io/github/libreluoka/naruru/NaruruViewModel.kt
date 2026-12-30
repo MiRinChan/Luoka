@@ -483,10 +483,6 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
         if (next != current) uiState = next
     }
 
-    private fun updateWireless(transform: (WirelessAdbState) -> WirelessAdbState) {
-        uiState = uiState.copy(wireless = transform(uiState.wireless))
-    }
-
     // ---- Server start ----
 
     fun forgetConnectionHint() {
@@ -515,11 +511,10 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun discoverWireless(activity: Activity) {
-        NaruruBridge.discoverWirelessAdb(activity)
+        if (NaruruBridge.discoverWirelessAdb(activity)) openDeveloperOptions(activity)
         requestRefresh()
     }
 
-    fun updateConnectEndpoint(value: String) = updateWireless { it.copy(connectEndpoint = value) }
 
     fun startWireless(endpoint: String = uiState.wireless.connectEndpoint.trim()) {
         if (!uiState.wireless.isPaired || endpoint.isBlank()) return
@@ -601,7 +596,6 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---- Settings ----
 
-    private var dialogDiscoveryGeneration = -1L
 
     fun refreshSystemState() {
         missingIcons.clear()
@@ -694,10 +688,6 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
         saveConfig { StartupConfigStore.setDisableWirelessAfterStart(appContext, enabled) }
     }
 
-    fun setPairingMode(mode: PairingMode) {
-        saveConfig { StartupConfigStore.setPairingMode(appContext, mode) }
-    }
-
     fun setTvTcpPort(port: Int, restartNow: Boolean) {
         if (port !in MIN_ADB_TCP_PORT..MAX_ADB_TCP_PORT) {
             Toast.makeText(appContext, R.string.adb_tcp_invalid_port, Toast.LENGTH_SHORT).show()
@@ -724,23 +714,6 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
                 refreshSystemState()
                 requestRefresh()
             }
-        }
-    }
-
-    fun pairWithCode(endpoint: String, code: String) {
-        WirelessAdbController.pair(appContext, endpoint, code)
-        requestRefresh()
-    }
-
-    fun startDialogPairingDiscovery() {
-        dialogDiscoveryGeneration = WirelessAdbController.beginDialogDiscovery(appContext)
-        requestRefresh()
-    }
-
-    fun stopDialogPairingDiscovery() {
-        if (dialogDiscoveryGeneration >= 0) {
-            WirelessAdbController.stopDialogDiscovery(dialogDiscoveryGeneration)
-            dialogDiscoveryGeneration = -1L
         }
     }
 
@@ -777,7 +750,6 @@ class NaruruViewModel(application: Application) : AndroidViewModel(application) 
             adbTcpCustomPort = snap.adbTcpCustomPort,
             stopAfterBootAdbTcp = snap.stopAfterBootAdbTcp,
             disableWirelessAfterStart = snap.disableWirelessAfterStart,
-            pairingMode = snap.pairingMode,
             tvTcpPort = snap.tvTcpPort,
         )
     }

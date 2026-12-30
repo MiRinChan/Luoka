@@ -157,11 +157,13 @@ final class GrantPersistence {
     private void commit(TreeMap<String, GrantRecord> next) throws IOException {
         StringBuilder serialized = new StringBuilder();
         for (GrantRecord record : next.values()) {
-            serialized.append("v2 ").append(flagName(record.flags)).append(' ')
+            serialized.append(record.retryAfterMillis == 0 ? "v2 " : "v3 ").append(flagName(record.flags)).append(' ')
                     .append(record.userId).append(' ').append(record.uid).append(' ')
                     .append(modeName(record.serverMode)).append(' ')
                     .append(encode(record.packageName)).append(' ')
-                    .append(encode(record.signingDigest)).append('\n');
+                    .append(encode(record.signingDigest));
+            if (record.retryAfterMillis != 0) serialized.append(' ').append(record.retryAfterMillis);
+            serialized.append('\n');
         }
         File parent = path.getAbsoluteFile().getParentFile();
         File temporary = new File(parent, path.getName() + ".tmp");
@@ -251,20 +253,22 @@ final class GrantPersistence {
 
     private static GrantRecord parse(String line, int currentMode) {
         String[] fields = line.split("\\s+");
-        int offset = fields[0].equals("v2") ? 1 : 0;
-        boolean v2 = offset == 1;
-        int expected = v2 ? 7 : -1;
-        if ((v2 && fields.length != expected) || (!v2 && fields.length != 4 && fields.length != 5)) {
+        boolean timed = fields[0].equals("v3");
+        boolean versioned = timed || fields[0].equals("v2");
+        int offset = versioned ? 1 : 0;
+        if (versioned ? fields.length != (timed ? 8 : 7) : fields.length != 4 && fields.length != 5) {
             throw new IllegalArgumentException("malformed grant line: " + line);
         }
         int flag = parseFlag(fields[offset]);
         int userId = Integer.parseInt(fields[offset + 1]);
         int uid = Integer.parseInt(fields[offset + 2]);
-        int mode = v2 ? parseMode(fields[offset + 3]) : currentMode;
-        int packageIndex = v2 ? offset + 4 : offset + 3;
+        int mode = versioned ? parseMode(fields[offset + 3]) : currentMode;
+        int packageIndex = versioned ? offset + 4 : offset + 3;
         String packageName = decode(fields[packageIndex]);
         String digest = fields.length > packageIndex + 1 ? decode(fields[packageIndex + 1]) : "";
-        return new GrantRecord(userId, uid, packageName, digest, mode, flag);
+        long retryAfter = timed ? Long.parseLong(fields[7]) : 0;
+        if (timed && retryAfter <= 0) throw new IllegalArgumentException("invalid retry time");
+        return new GrantRecord(userId, uid, packageName, digest, mode, flag, retryAfter);
     }
 
     private static int parseFlag(String value) {

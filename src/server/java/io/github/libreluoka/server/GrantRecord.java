@@ -17,9 +17,21 @@ final class GrantRecord implements Comparable<GrantRecord> {
     final String signingDigest;
     final int serverMode;
     final int flags;
+    // Zero preserves explicit manager decisions and pre-existing denials.
+    final long retryAfterMillis;
+    static final long DENIAL_COOLDOWN_MILLIS = 30L * 60 * 1000;
 
     GrantRecord(int userId, int uid, String packageName, String signingDigest,
             int serverMode, int flags) {
+        this(userId, uid, packageName, signingDigest, serverMode, flags, 0);
+    }
+
+    GrantRecord(int userId, int uid, String packageName, String signingDigest,
+            int serverMode, int flags, long retryAfterMillis) {
+        if (retryAfterMillis < 0 || (retryAfterMillis != 0 && flags != FLAG_DENIED)) {
+            throw new IllegalArgumentException("invalid permission retry time");
+        }
+        this.retryAfterMillis = retryAfterMillis;
         this.userId = userId;
         this.uid = uid;
         this.packageName = packageName != null ? packageName : "";
@@ -47,7 +59,8 @@ final class GrantRecord implements Comparable<GrantRecord> {
     @Override
     public int compareTo(GrantRecord other) {
         int order = key().compareTo(other.key());
-        return order != 0 ? order : Integer.compare(flags, other.flags);
+        if (order == 0) order = Integer.compare(flags, other.flags);
+        return order != 0 ? order : Long.compare(retryAfterMillis, other.retryAfterMillis);
     }
 
     @Override
@@ -56,12 +69,13 @@ final class GrantRecord implements Comparable<GrantRecord> {
         if (!(object instanceof GrantRecord)) return false;
         GrantRecord other = (GrantRecord) object;
         return userId == other.userId && uid == other.uid && serverMode == other.serverMode
+                && retryAfterMillis == other.retryAfterMillis
                 && flags == other.flags && packageName.equals(other.packageName)
                 && signingDigest.equals(other.signingDigest);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(userId, uid, packageName, signingDigest, serverMode, flags);
+        return Objects.hash(userId, uid, packageName, signingDigest, serverMode, flags, retryAfterMillis);
     }
 }

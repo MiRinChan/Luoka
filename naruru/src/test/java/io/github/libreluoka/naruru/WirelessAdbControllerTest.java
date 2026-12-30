@@ -24,6 +24,50 @@ public class WirelessAdbControllerTest {
     private static final String EXISTING_GUID = "adb-existing-device-guid";
 
     @Test
+    public void pairingStartsOnceOnTheNewConnectionPortWithoutGoingIdle() throws Exception {
+        Fixture fixture = new Fixture();
+        fixture.pairBehavior = (host, port, code, identity) -> "new-guid";
+        fixture.connection = "127.0.0.1:42001";
+        WirelessAdbController.Engine engine = fixture.newEngine();
+        engine.initialize();
+        AtomicInteger starts = new AtomicInteger();
+        fixture.duringSearch = () -> assertTrue(engine.snapshot().busy);
+        fixture.connectBehavior = (host, port, identity, command) -> {
+            assertEquals(42001, port);
+            assertTrue(command.contains("--if-stopped"));
+            assertEquals("new-guid", engine.snapshot().pairedGuid);
+            assertTrue(engine.snapshot().busy);
+            starts.incrementAndGet();
+            return new WirelessAdbConnection.Result(0, "", "");
+        };
+        engine.pair("127.0.0.1:37111", "123456");
+        assertEquals(1, starts.get());
+        assertFalse(engine.snapshot().busy);
+        assertTrue(engine.notificationState()[4].startsWith("Wireless start command completed"));
+    }
+
+    @Test
+    public void pairingKeepsIdentityOnTimeoutAndSkipsCancelledOrRunningStarts() throws Exception {
+        Fixture fixture = new Fixture();
+        WirelessAdbController.Engine engine = fixture.newEngine();
+        fixture.connectBehavior = (host, port, identity, command) -> {
+            throw new AssertionError("unexpected start");
+        };
+        engine.pair("127.0.0.1:37111", "123456");
+        assertEquals("Paired device not found", engine.notificationState()[4]);
+        assertEquals(EXISTING_GUID, engine.snapshot().pairedGuid);
+        fixture.connection = "127.0.0.1:42001";
+        fixture.duringSearch = engine::cancelPairing;
+        engine.pair("127.0.0.1:37111", "123456");
+        assertFalse(engine.snapshot().busy);
+        fixture.connected = true;
+        fixture.duringSearch = () -> { throw new AssertionError("unexpected discovery"); };
+        engine.pair("127.0.0.1:37111", "123456");
+        assertTrue(engine.snapshot().status.startsWith("Paired with device"));
+        assertEquals("", engine.notificationState()[4]);
+    }
+
+    @Test
     public void isRpcOkChecksNestedShellExitCode() {
         assertTrue(WirelessAdbController.isRpcOk("{\"ok\":true,\"result\":{\"exit_code\":0}}", true));
         assertFalse(WirelessAdbController.isRpcOk("{\"ok\":true,\"result\":{\"exit_code\":1}}", true));
@@ -129,13 +173,22 @@ public class WirelessAdbControllerTest {
     }
 
     @Test
+    public void settingsCanOpenOnlyAfterPairingServiceLaunch() throws Exception {
+        Fixture fixture = new Fixture();
+        WirelessAdbController.Engine engine = fixture.newEngine();
+        assertTrue(engine.requestDiscovery());
+        assertTrue(fixture.pairingServiceStarted);
+        assertEquals(0, fixture.pairCalls.get());
+    }
+
+    @Test
     public void disabledNotificationsReportClearErrorAndDoNotStartPairing() throws Exception {
         Fixture fixture = new Fixture();
         fixture.notificationsEnabled = false;
         WirelessAdbController.Engine engine = fixture.newEngine();
         engine.initialize();
 
-        engine.requestDiscovery();
+        assertFalse(engine.requestDiscovery());
 
         WirelessAdbController.WirelessSnapshot snap = engine.snapshot();
         assertTrue(snap.status.contains("Enable notifications for pairing"));
@@ -246,6 +299,17 @@ public class WirelessAdbControllerTest {
         final AtomicInteger pairCalls = new AtomicInteger();
         boolean notificationsEnabled = true;
         boolean pairingServiceStarted;
+        boolean connected;
+        String connection;
+        Runnable duringSearch = () -> {};
+
+        @Override public boolean isServerConnected() { return connected; }
+
+        @Override public String awaitConnection(String guid, java.util.function.BooleanSupplier cancelled) {
+            assertEquals(persistedGuid.get(), guid);
+            duringSearch.run();
+            return connection;
+        }
         PairFunction pairBehavior = (host, port, code, identity) -> EXISTING_GUID;
         ConnectFunction connectBehavior =
                 (host, port, identity, command) -> new WirelessAdbConnection.Result(0, "", "");
