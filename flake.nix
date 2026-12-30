@@ -35,7 +35,7 @@
           export ANDROID_HOME="''${ANDROID_HOME:-''${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export JAVA_HOME="${pkgs.jdk21}"
-          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmake/3.22.1/bin:$PATH"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmake/4.4.5/bin:$PATH"
           echo "LibreLuoka dev shell"
           echo "ANDROID_HOME=$ANDROID_HOME"
           echo "JAVA_HOME=$JAVA_HOME"

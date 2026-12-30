@@ -49,7 +49,6 @@ import io.github.libreluoka.naruru.ui.components.SettingsItemCard
 import io.github.libreluoka.naruru.ui.components.ShapeBadge
 import io.github.libreluoka.naruru.ui.theme.LuokaShapes
 import io.github.libreluoka.naruru.ui.theme.NaruruCorners
-import io.github.libreluoka.naruru.ui.theme.SmoothCornerShape
 
 @Composable
 fun AdbTcpDetailsScreen(
@@ -180,7 +179,7 @@ fun AdbTcpDetailsScreen(
     if (showClosePrompt) {
         AlertDialog(
             onDismissRequest = { showClosePrompt = false },
-            shape = SmoothCornerShape(36.dp),
+            shape = NaruruCorners.current.prompt,
             title = { Text(stringResource(R.string.adb_tcp_close_dialog_title)) },
             text = { Text(stringResource(R.string.adb_tcp_close_dialog_body, activePort)) },
             confirmButton = {
@@ -247,7 +246,7 @@ internal fun PortInputDialog(
     val parsed = parseValidPort(input)
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = SmoothCornerShape(36.dp),
+        shape = NaruruCorners.current.prompt,
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 out=build/manager-identity-fixture
-sdk="${ANDROID_HOME:?}/platforms/android-37.0/android.jar"
+sdk="${ANDROID_HOME:?}/platforms/android-37.2/android.jar"
 tools="$ANDROID_HOME/build-tools/37.0.0"
 mkdir -p "$out/classes"
 javac --release 11 -Xlint:all -Werror -cp "$sdk" -d "$out/classes" \
@@ -14,7 +14,7 @@ bash "$tools/d8" --min-api 24 --output "$out" "${classes[@]}"
 python3 scripts/check-dex-min-api.py \
   --min-api 24 \
   --dexdump "$tools/dexdump" \
-  --api-versions "$ANDROID_HOME/platforms/android-37.0/data/api-versions.xml" \
+  --api-versions "$ANDROID_HOME/platforms/android-37.2/data/api-versions.xml" \
   "$out/classes.dex"
 if [[ ! -f "$out/fixture.jks" ]]; then
   keytool -genkeypair -keystore "$out/fixture.jks" -storepass fixture-only \

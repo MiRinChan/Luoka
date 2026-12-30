@@ -12,7 +12,7 @@ import io.github.libreluoka.naruru.scripts.ScriptUiSessionState
 
 private val BUILD_CODE_REGEX = Regex("""\bbuild=(\d+)""")
 
-const val APP_VERSION_NAME = "0.2.8"
+const val APP_VERSION_NAME = "0.2.9"
 const val APP_PACKAGE_NAME = "moe.shizuku.privileged.api"
 
 // Resolve the installed base APK on the device. The starter defaults to background mode and --all.

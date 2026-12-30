@@ -4,19 +4,23 @@ plugins {
 
 android {
     namespace = 'io.github.libreluoka.testclient'
-    compileSdk = 37
-    ndkVersion = '29.0.14206865'
+    compileSdk {
+        version = rootProject.ext.luokaAndroid38
+                ? beta(38) { betaVersion = 2 }
+                : release(37) { minorApiLevel = 2 }
+    }
+    ndkVersion = '30.0.16248370'
     externalNativeBuild {
         cmake {
             path = file('src/main/cpp/CMakeLists.txt')
-            version = '3.22.1'
+            version = '4.4.5'
         }
     }
 
     defaultConfig {
         applicationId = 'io.github.libreluoka.testclient'
         minSdk = 24
-        targetSdk = 37
+        targetSdk = rootProject.ext.luokaAndroid38 ? 38 : 37
         versionCode = providers.gradleProperty('testClientVersionCode').getOrElse('1').toInteger()
         versionName = '0.1.0'
 
@@ -38,7 +42,7 @@ android {
 dependencies {
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
-    compileOnly 'androidx.annotation:annotation:1.6.0'
+    compileOnly 'androidx.annotation:annotation:1.11.0'
 }
 
 // Compatibility fixture only; exclude it from every release graph.

@@ -89,7 +89,7 @@ fun SettingsItemCard(
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = NaruruCorners.settingsGroup(first, last)
+    val shape = NaruruCorners.current.settingsGroup(first, last)
     val colors = CardDefaults.cardColors(
         containerColor = containerColor,
         disabledContainerColor = containerColor,
@@ -171,7 +171,7 @@ fun LuokaSwitch(
 fun LuokaCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
-    shape: Shape = NaruruCorners.card,
+    shape: Shape = NaruruCorners.current.card,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {

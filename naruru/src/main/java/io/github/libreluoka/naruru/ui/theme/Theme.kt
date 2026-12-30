@@ -4,7 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import android.view.RoundedCorner
+import android.view.View
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.Shapes
@@ -14,21 +17,31 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import io.github.libreluoka.naruru.ui.ThemeMode
+import kotlin.math.sqrt
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF3355CC),
@@ -140,48 +153,104 @@ private val NaruruTypography: Typography = Typography().run {
     )
 }
 
-/** Large outer corners and tighter corners where adjacent rows meet. */
-object NaruruCorners {
-    private val actionRadius = 16.dp
-    val methodInset = 10.dp
-    private val outerRadius = actionRadius + methodInset
-    val action = SmoothCornerShape(actionRadius)
-    val field = NaruruShapes.extraSmall
-    val menu = NaruruShapes.extraSmall
-    fun aroundAction(inset: Dp) = SmoothCornerShape(actionRadius + inset)
+private val LocalCorners = staticCompositionLocalOf { NaruruCorners() }
 
-    val promptInset = 20.dp
-    val promptIconSize = 40.dp
+// Use physical window corners, including zeroes for edges outside a split-screen window.
+@Composable
+private fun rememberWindowCorners(): NaruruCorners {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    var corners by remember(view, density, direction) { mutableStateOf(NaruruCorners()) }
+    if (Build.VERSION.SDK_INT >= 31) {
+        DisposableEffect(view, density, direction) {
+            fun update() {
+                val insets = view.rootWindowInsets ?: return
+                fun radius(position: Int) = with(density) {
+                    (insets.getRoundedCorner(position)?.radius ?: 0).toDp()
+                }
+                corners = NaruruCorners(
+                    radius(RoundedCorner.POSITION_TOP_LEFT),
+                    radius(RoundedCorner.POSITION_TOP_RIGHT),
+                    radius(RoundedCorner.POSITION_BOTTOM_RIGHT),
+                    radius(RoundedCorner.POSITION_BOTTOM_LEFT),
+                    direction,
+                )
+            }
+            val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
+            update()
+            view.addOnLayoutChangeListener(listener)
+            onDispose { view.removeOnLayoutChangeListener(listener) }
+        }
+    }
+    return corners
+}
+
+internal data class NaruruCorners(
+    private val topLeft: Dp = 0.dp,
+    private val topRight: Dp = 0.dp,
+    private val bottomRight: Dp = 0.dp,
+    private val bottomLeft: Dp = 0.dp,
+    private val direction: LayoutDirection = LayoutDirection.Ltr,
+) {
+    companion object {
+        val current: NaruruCorners @Composable get() = LocalCorners.current
+        private val actionRadius = 16.dp
+        val action = SmoothCornerShape(actionRadius)
+        val field = NaruruShapes.extraSmall
+        val menu = NaruruShapes.extraSmall
+        val promptIconSize = 40.dp
+        val switchRadius = 16.dp
+        val switchTrack = SmoothCornerShape(switchRadius)
+        val settingsBadgeSize = 36.dp
+        val innerCard = SmoothCornerShape(20.dp)
+        val inset = SmoothCornerShape(14.dp)
+    }
+
+    // Retain the v0.2.8 minimum on square displays and before API 31.
+    private fun pageRadius(radius: Dp) = maxOf(32.dp, radius)
+    val page = if (direction == LayoutDirection.Ltr) {
+        SmoothCornerShape(pageRadius(topLeft), pageRadius(topRight), pageRadius(bottomRight), pageRadius(bottomLeft))
+    } else {
+        SmoothCornerShape(pageRadius(topRight), pageRadius(topLeft), pageRadius(bottomLeft), pageRadius(bottomRight))
+    }
+
+    // The nearest visible icons are 12 dp from the side. Solve the corner circle
+    // at that x, leaving 4 dp between the icon and the arc. Round up for rasterization.
+    private fun safeEdge(radius: Dp): Dp {
+        val r = pageRadius(radius).value
+        val inner = r - 4f
+        val dx = r - 12f
+        return kotlin.math.ceil(r - sqrt(inner * inner - dx * dx)).dp
+    }
+
+    val safeTop = safeEdge(maxOf(topLeft, topRight))
+    val safeBottom = safeEdge(maxOf(bottomLeft, bottomRight))
+    val safeInsets = WindowInsets(top = safeTop, bottom = safeBottom)
+
+    // Repeated surfaces share one radius, inset from the screen by the page gutter.
+    private val surfaceRadius = maxOf(maxOf(topLeft, topRight), maxOf(bottomLeft, bottomRight)) - 16.dp
+    private val outerRadius = maxOf(26.dp, surfaceRadius)
+    val card = SmoothCornerShape(outerRadius)
+    val scriptInset = maxOf(16.dp, surfaceRadius - actionRadius)
+    fun aroundAction(inset: Dp) = SmoothCornerShape(actionRadius + inset)
+    val scriptCard = aroundAction(scriptInset)
+    val promptInset = maxOf(20.dp, surfaceRadius - actionRadius)
     val promptIconInset = actionRadius + promptInset - promptIconSize / 2
     val prompt = aroundAction(promptInset)
 
-    // Material 3 Switch visible track is 32 dp tall (16 dp endcap radius).
-    val switchRadius = 16.dp
-    val switchTrack = SmoothCornerShape(switchRadius)
-    val settingsSwitchInset = 14.dp
-    val settingsOuterRadius = switchRadius + settingsSwitchInset
-    val settingsBadgeSize = 36.dp
+    private val settingsOuterRadius = maxOf(30.dp, surfaceRadius)
+    val settingsSwitchInset = settingsOuterRadius - switchRadius
     val settingsBadgeInset = settingsOuterRadius - settingsBadgeSize / 2
-    val settingsRowMinHeight = switchRadius * 2 + settingsSwitchInset * 2
+    val settingsRowMinHeight = settingsOuterRadius * 2
 
-    val card = SmoothCornerShape(outerRadius)
-    val status = SmoothCornerShape(outerRadius, outerRadius, outerRadius, 8.dp)
-    // The connected Material buttons have 40 dp high faces and fully rounded ends.
-    val appearance = SmoothCornerShape(20.dp + 16.dp)
-    val innerCard = SmoothCornerShape(20.dp)
-    val inset = SmoothCornerShape(14.dp)
-
-    fun group(first: Boolean, last: Boolean): SmoothCornerShape {
-        val top = if (first) outerRadius else 6.dp
-        val bottom = if (last) outerRadius else 6.dp
+    fun group(first: Boolean, last: Boolean, radius: Dp = outerRadius): SmoothCornerShape {
+        val top = if (first) radius else 6.dp
+        val bottom = if (last) radius else 6.dp
         return SmoothCornerShape(top, top, bottom, bottom)
     }
 
-    fun settingsGroup(first: Boolean, last: Boolean): SmoothCornerShape {
-        val top = if (first) settingsOuterRadius else 6.dp
-        val bottom = if (last) settingsOuterRadius else 6.dp
-        return SmoothCornerShape(top, top, bottom, bottom)
-    }
+    fun settingsGroup(first: Boolean, last: Boolean) = group(first, last, settingsOuterRadius)
 }
 
 /**
@@ -236,8 +305,9 @@ fun NaruruTheme(
         colorScheme = colors,
         shapes = NaruruShapes,
         typography = NaruruTypography,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalCorners provides rememberWindowCorners(), content = content)
+    }
 }
 
 /** Monospace text sizes for code, endpoint, and log blocks. */

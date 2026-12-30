@@ -235,9 +235,9 @@
     "build": "bash scripts/build.sh"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "@types/vscode": "^1.88.0",
-    "typescript": "^5.7.0"
+    "typescript": "^7.1.2"
   },
   "capabilities": {
     "untrustedWorkspaces": {

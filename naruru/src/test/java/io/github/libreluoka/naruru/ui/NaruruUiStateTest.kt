@@ -17,15 +17,23 @@ class NaruruUiStateTest {
     }
 
     @Test
-    fun fastReleaseCarriesMomentumWithoutOvershoot() {
-        val slow = releaseSpring(0f, .7f)
-        val fast = releaseSpring(9f, .7f)
-        assertTrue(fast.durationMillis < slow.durationMillis)
-        assertTrue(fast.easing.transform(.05f) > slow.easing.transform(.05f))
-        val positions = (0..100).map { fast.easing.transform(it / 100f) }
-        assertEquals(0f, positions.first(), .0001f)
-        assertEquals(1f, positions.last(), .0001f)
-        assertTrue(positions.zipWithNext().all { (a, b) -> b >= a })
+    fun backPreviewAndCommitUseSeparateCurves() {
+        assertEquals(.85f, BackTiming.minScale, .0001f)
+        assertTrue(BackTiming.gesture.transform(.4f) > .75f)
+        assertEquals(.4f, BackTiming.emphasized(.166666f), .0001f)
+        assertEquals(.5f, BackTiming.fraction(.5f), .0001f)
+        assertEquals(450, BackTiming.duration)
+    }
+
+    @Test
+    fun flingAddsScaleWithoutChangingDurationOrOvershooting() {
+        fun scale(t: Float, speed: Float) = BackTiming.flingScale(t, .6f, speed)
+        assertEquals(1f, scale(.15f, 0f), .0001f)
+        assertTrue(scale(.15f, 9f) < scale(.15f, 2f))
+        assertEquals(scale(.15f, 40f), scale(.15f, 200f), .0001f)
+        assertTrue(BackTiming.flingScale(.15f, .05f, 0f) < 1f)
+        assertTrue((0..100).all { scale(it / 100f, 12f) in 0f..1f })
+        assertEquals(1f, scale(1f, 12f), .0001f)
     }
 
     @Test

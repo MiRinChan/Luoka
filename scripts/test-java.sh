@@ -99,7 +99,7 @@ done
 
 # Compile and run AndroidCompat reflective API 24–37 shim tests against android.jar.
 ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
-android_jar="$ANDROID_HOME/platforms/android-37.0/android.jar"
+android_jar="$ANDROID_HOME/platforms/android-37.2/android.jar"
 if [[ -f "$android_jar" ]]; then
   shim_out="$out/android-compat"
   mkdir -p "$shim_out"

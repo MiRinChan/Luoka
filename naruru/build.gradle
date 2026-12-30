@@ -108,16 +108,20 @@ abstract class PackageBuiltinScripts extends DefaultTask {
 
 android {
     namespace = 'io.github.libreluoka.naruru'
-    compileSdk = 37
-    ndkVersion = '29.0.14206865'
+    compileSdk {
+        version = rootProject.ext.luokaAndroid38
+                ? beta(38) { betaVersion = 2 }
+                : release(37) { minorApiLevel = 2 }
+    }
+    ndkVersion = '30.0.16248370'
 
     defaultConfig {
         applicationId = 'moe.shizuku.privileged.api'
         testInstrumentationRunner = 'io.github.libreluoka.naruru.BackendSwitchProbe'
         minSdk = 24
-        targetSdk = 37
-        versionCode = 10
-        versionName = '0.2.8'
+        targetSdk = rootProject.ext.luokaAndroid38 ? 38 : 37
+        versionCode = 11
+        versionName = '0.2.9'
 
         ndk {
             abiFilters(*luokaAbis)
@@ -138,7 +142,10 @@ android {
     }
 
     externalNativeBuild {
-        cmake { path = file('src/main/cpp/CMakeLists.txt') }
+        cmake {
+            path = file('src/main/cpp/CMakeLists.txt')
+            version = '4.4.5'
+        }
     }
 
     buildFeatures {
@@ -181,13 +188,13 @@ android {
 }
 
 dependencies {
-    def composeBom = platform('androidx.compose:compose-bom:2026.08.00')
+    def composeBom = platform('androidx.compose:compose-bom:2026.12.00')
     implementation composeBom
     androidTestImplementation composeBom
 
-    implementation 'androidx.activity:activity-compose:1.10.1'
-    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.9.0'
-    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0'
+    implementation 'androidx.activity:activity-compose:1.13.1'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.11.1'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-graphics'
     implementation 'androidx.compose.ui:ui-tooling-preview'
@@ -199,11 +206,11 @@ dependencies {
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
     // FileProvider for the rish archive share-sheet fallback.
-    implementation 'androidx.core:core:1.16.0'
+    implementation 'androidx.core:core:1.20.0'
     // Root shell for the root-start button.
     implementation 'com.github.topjohnwu.libsu:core:6.0.0'
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0'
     androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
 }
 

@@ -1,2 +1,2 @@
-# Point this at your Android SDK directory (Android SDK 37 + NDK 29.0.14206865).
+# Point this at your Android SDK directory (Android SDK 37.2 + CMake 4.4.5 + NDK 30.0.16248370).
 sdk.dir=/path/to/Android/Sdk

@@ -4,10 +4,10 @@
 set -euo pipefail
 
 ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
-NDK="$ANDROID_HOME/ndk/29.0.14206865"
+NDK="$ANDROID_HOME/ndk/30.0.16248370"
 TOOLCHAIN="$NDK/build/cmake/android.toolchain.cmake"
-CMAKE_BIN="$ANDROID_HOME/cmake/3.22.1/bin/cmake"
-JAR="$ANDROID_HOME/platforms/android-37.0/android.jar"
+CMAKE_BIN="$ANDROID_HOME/cmake/4.4.5/bin/cmake"
+JAR="$ANDROID_HOME/platforms/android-37.2/android.jar"
 D8="$ANDROID_HOME/build-tools/37.0.0/d8"
 OUT="build/hybrid"
 

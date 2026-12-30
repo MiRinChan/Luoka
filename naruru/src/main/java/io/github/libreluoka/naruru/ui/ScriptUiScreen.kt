@@ -65,9 +65,11 @@ internal fun ScriptUiBar(
     ui: ScriptUiSessionState,
     actions: NaruruActions,
     back: () -> Unit,
+    topInsets: WindowInsets,
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
     TopAppBar(
+        windowInsets = topInsets,
         navigationIcon = {
             IconButton(onClick = back) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back))
@@ -207,9 +209,9 @@ private fun Widget(node: Node, ui: ScriptUiSessionState, actions: NaruruActions)
     val touch = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     fun emit(type: String, id: String, value: Any? = null) = actions.sendScriptUiEvent(ui.scriptId, type, id, value)
     when (node) {
-        is Node.Card -> LuokaCard(shape = NaruruCorners.aroundAction(16.dp)) {
+        is Node.Card -> LuokaCard(shape = NaruruCorners.current.scriptCard) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(NaruruCorners.current.scriptInset),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 node.children.forEach { child -> Widget(child, ui, actions) }
@@ -235,7 +237,7 @@ private fun Widget(node: Node, ui: ScriptUiSessionState, actions: NaruruActions)
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
         }
-        is Node.Banner -> Surface(shape = NaruruCorners.card, color = colors.surfaceContainer) {
+        is Node.Banner -> Surface(shape = NaruruCorners.current.card, color = colors.surfaceContainer) {
             Row(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 node.icon?.let { Asset(ui.packageDirPath, it, Modifier.size(44.dp)) }
                 Labels(node.title, node.subtitle, Modifier.weight(1f))

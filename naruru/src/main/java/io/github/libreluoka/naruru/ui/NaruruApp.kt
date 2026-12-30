@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import android.view.Window
 import android.widget.Toast
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.waterfall
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -14,10 +15,11 @@ import io.github.libreluoka.naruru.PermissionTouchGuard
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -68,8 +70,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Size
@@ -91,14 +91,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import io.github.libreluoka.naruru.ui.components.settingsCanvasColor
+import io.github.libreluoka.naruru.ui.theme.NaruruCorners
 import io.github.libreluoka.naruru.ui.theme.SmoothCornerShape
 import io.github.libreluoka.naruru.ui.theme.NaruruTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-private val BarInsets: WindowInsets
-    @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+internal val BarInsets: WindowInsets
+    @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall)
 
 /** Root composable: Material 3 theme, single-stack navigation, dialogs, and diagnostics sheet. */
 @Composable
@@ -142,6 +143,7 @@ fun NaruruApp(
             { (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f) }
         }
         val density = LocalDensity.current
+        val enterDistance = with(density) { 96.dp.roundToPx() }
         var headerHeight by remember { mutableStateOf(60.dp) }
         val scope = rememberCoroutineScope()
         val snap = remember { spring<Float>(dampingRatio = 0.92f, stiffness = 380f) }
@@ -181,23 +183,26 @@ fun NaruruApp(
         val screen = method ?: route
         val back: () -> Unit = { if (method != null) method = null else goHome() }
         PagerBackHandler(pager, enabled = screen == NavRoute.Home && !state.showLogSheet)
-        var pageDirection by remember { mutableStateOf(1) }
-        var logDirection by remember { mutableStateOf(1) }
+        val corners = NaruruCorners.current.page
         val pages = backTransition(
-            screen, backDestination(screen),
+            screen, parentOf = ::backDestination,
             enabled = screen != NavRoute.Home && !state.showLogSheet,
-            onEdge = { pageDirection = it },
             onBack = back,
         )
-        val logs = backTransition(state.showLogSheet, false, enabled = state.showLogSheet,
-            onEdge = { logDirection = it }) {
+        val logs = backTransition(
+            state.showLogSheet, parentOf = { false },
+            enabled = state.showLogSheet,
+        ) {
             actions.setLogSheetVisible(false)
         }
         val pageStates = rememberSaveableStateHolder()
         val barColor = MaterialTheme.colorScheme.surfaceContainer
         val surface = MaterialTheme.colorScheme.surface
-        val top = barInsets.asPaddingValues().calculateTopPadding()
-        val bottom = barInsets.asPaddingValues().calculateBottomPadding()
+        val safeInsets = barInsets.union(NaruruCorners.current.safeInsets)
+        val top = safeInsets.asPaddingValues().calculateTopPadding()
+        val bottom = safeInsets.asPaddingValues().calculateBottomPadding()
+        val topInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        val sideInsets = safeInsets.only(WindowInsetsSides.Horizontal)
         var clearFiles by rememberSaveable { mutableStateOf(false) }
         // Only the residual drag from a child list crosses a page boundary.
         // Direct drags on the brand bar stay with the pager at full speed.
@@ -228,16 +233,19 @@ fun NaruruApp(
                 }
             }
         }
-        Box(Modifier.fillMaxSize()) {
-            pages.AnimatedContent(
+        // Never expose the platform window between two animated surfaces.
+        Box(Modifier.fillMaxSize().drawBehind {
+            val dim = maxOf(pages.scrim(), logs.scrim())
+            drawRect(lerp(surface, Color.Black, dim))
+        }) {
+            pages.transition.AnimatedContent(
+                modifier = logs.layer(false, corners),
                 transitionSpec = {
                     val returning = targetState == backDestination(initialState)
                     val transform = if (returning) {
-                        fadeIn(tween(240, easing = LinearEasing), initialAlpha = .9f) togetherWith
-                            backExit(pageDirection)
+                        EnterTransition.None togetherWith pages.exit()
                     } else {
-                        (slideInHorizontally(tween(260)) { it / 5 } + fadeIn(tween(180))) togetherWith
-                            (slideOutHorizontally(tween(220)) { -it / 7 } + fadeOut(tween(150)))
+                        pageEnter(enterDistance) togetherWith ExitTransition.KeepUntilTransitionsFinished
                     }
                     transform.apply {
                         targetContentZIndex = when (targetState) {
@@ -253,6 +261,11 @@ fun NaruruApp(
                     if (target != NavRoute.Home && target != NavRoute.Settings) {
                         DisposableEffect(target) { onDispose { pageStates.removeState(target) } }
                     }
+                    // Closing a session clears the live model before the exit animation finishes.
+                    val scriptUi = if (target == NavRoute.ScriptUi) {
+                        var lastFrame by remember { mutableStateOf(state.activeScriptUi) }
+                        state.activeScriptUi?.also { SideEffect { lastFrame = it } } ?: lastFrame
+                    } else null
                     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
                     val title = when (target) {
                         is StartMethod -> target.title
@@ -269,14 +282,15 @@ fun NaruruApp(
                     val scaffoldBg = if (useSettingsCanvas) settingsCanvasColor() else MaterialTheme.colorScheme.surface
                     val hasTopBar = title != null || target == NavRoute.ScriptUi
                     Scaffold(
-                        modifier = backCorners().fillMaxSize().then(
+                        modifier = pages.layer(target, corners).fillMaxSize().then(
                             if (hasTopBar) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
                         ),
                         topBar = {
                             if (target == NavRoute.ScriptUi) {
-                                state.activeScriptUi?.let { ScriptUiBar(it, scriptActions, goHome, scrollBehavior) }
+                                scriptUi?.let { ScriptUiBar(it, scriptActions, goHome, topInsets, scrollBehavior) }
                             } else if (title != null) {
                                 TopAppBar(
+                                    windowInsets = topInsets,
                                     title = { Text(stringResource(title)) },
                                     navigationIcon = {
                                         IconButton(onClick = back) {
@@ -295,88 +309,92 @@ fun NaruruApp(
                             }
                         },
                         containerColor = scaffoldBg,
-                        contentWindowInsets = if (!hasTopBar) WindowInsets(0, 0, 0, 0) else BarInsets,
+                        contentWindowInsets = if (!hasTopBar) WindowInsets(0, 0, 0, 0) else safeInsets.only(WindowInsetsSides.Vertical),
                     ) { contentPadding ->
-                        when (target) {
-                            is StartMethod -> StartGuide(
-                                method = target, state = state, actions = actions, contentPadding = contentPadding,
-                            )
-                            NavRoute.Home, NavRoute.Apps -> VerticalPager(
-                                state = pager,
-                                pageSpacing = -(headerHeight + top + bottom),
-                                pageNestedScrollConnection = resistance,
-                                modifier = Modifier.fillMaxSize()
-                                    .windowInsetsPadding(barInsets.only(WindowInsetsSides.Horizontal))
-                                    .drawWithContent {
-                                        drawContent()
-                                        val progress = pageProgress()
-                                        drawRect(lerp(surface, barColor, progress), size = Size(size.width, top.toPx()))
-                                        val barHeight = bottom.toPx()
-                                        if (barHeight > 0f && progress < 1f) {
-                                            drawRect(barColor, topLeft = Offset(0f, size.height - barHeight),
-                                                size = Size(size.width, barHeight),
-                                                alpha = (1f - progress * size.height / barHeight).coerceIn(0f, 1f))
-                                        }
-                                    },
-                                flingBehavior = PagerDefaults.flingBehavior(
+                        // Draw bar backgrounds edge to edge. Only their contents avoid side cutouts.
+                        Box(if (hasTopBar) Modifier.windowInsetsPadding(sideInsets) else Modifier) {
+                            when (target) {
+                                is StartMethod -> StartGuide(
+                                    method = target, state = state, actions = actions, contentPadding = contentPadding,
+                                )
+                                NavRoute.Home, NavRoute.Apps -> VerticalPager(
                                     state = pager,
-                                    snapAnimationSpec = snap,
-                                    snapPositionalThreshold = 0.32f,
-                                ),
-                            ) { page ->
-                                if (page == 0) {
-                                    HomeScreen(
-                                        state = state,
-                                        actions = actions,
-                                        active = pager.settledPage == 0,
-                                        onSelect = { method = it },
-                                        onStop = { clearFiles = false; showStopDialog = true },
-                                        modifier = Modifier.padding(top = top, bottom = headerHeight + bottom),
-                                    )
-                                } else {
-                                    Column(Modifier.fillMaxSize().padding(top = top)) {
-                                        AppsHeader(
+                                    pageSpacing = -(headerHeight + top + bottom),
+                                    pageNestedScrollConnection = resistance,
+                                    modifier = Modifier.fillMaxSize()
+                                        .drawWithContent {
+                                            drawContent()
+                                            val progress = pageProgress()
+                                            drawRect(lerp(surface, barColor, progress), size = Size(size.width, top.toPx()))
+                                            val barHeight = bottom.toPx()
+                                            if (barHeight > 0f && progress < 1f) {
+                                                drawRect(barColor, topLeft = Offset(0f, size.height - barHeight),
+                                                    size = Size(size.width, barHeight),
+                                                    alpha = (1f - progress * size.height / barHeight).coerceIn(0f, 1f))
+                                            }
+                                        },
+                                    flingBehavior = PagerDefaults.flingBehavior(
+                                        state = pager,
+                                        snapAnimationSpec = snap,
+                                        snapPositionalThreshold = 0.32f,
+                                    ),
+                                ) { page ->
+                                    if (page == 0) {
+                                        HomeScreen(
                                             state = state,
-                                            progress = pageProgress,
-                                            showingApps = pager.currentPage == 1,
-                                            onOpenSettings = { route = NavRoute.Settings },
-                                            onClick = { showPage(1 - pager.currentPage) },
-                                            modifier = Modifier.onSizeChanged { size ->
-                                                headerHeight = with(density) { size.height.toDp() }
-                                            },
+                                            actions = actions,
+                                            active = pager.settledPage == 0,
+                                            onSelect = { method = it },
+                                            onStop = { clearFiles = false; showStopDialog = true },
+                                            modifier = Modifier.windowInsetsPadding(sideInsets)
+                                                .padding(top = top, bottom = headerHeight + bottom),
                                         )
-                                        AppsScreen(
-                                            state = state,
-                                            actions = scriptActions,
-                                            contentPadding = PaddingValues(bottom = bottom),
-                                            fadeHeight = headerHeight * 1.5f,
-                                            modifier = Modifier.weight(1f),
-                                        )
+                                    } else {
+                                        Column(Modifier.fillMaxSize().padding(top = top)) {
+                                            AppsHeader(
+                                                state = state,
+                                                sideInsets = sideInsets,
+                                                progress = pageProgress,
+                                                showingApps = pager.currentPage == 1,
+                                                onOpenSettings = { route = NavRoute.Settings },
+                                                onClick = { showPage(1 - pager.currentPage) },
+                                                modifier = Modifier.onSizeChanged { size ->
+                                                    headerHeight = with(density) { size.height.toDp() }
+                                                },
+                                            )
+                                            AppsScreen(
+                                                state = state,
+                                                actions = scriptActions,
+                                                contentPadding = PaddingValues(bottom = bottom),
+                                                fadeHeight = headerHeight * 1.5f,
+                                                modifier = Modifier.weight(1f).windowInsetsPadding(sideInsets),
+                                            )
+                                        }
                                     }
                                 }
+                                NavRoute.ScriptUi -> scriptUi?.let {
+                                    ScriptUiScreen(it, state, scriptActions, contentPadding)
+                                }
+                                NavRoute.ScriptDetail -> state.scripts.find { it.id == detailId }?.let {
+                                    ScriptDetailScreen(it, state.scriptLogEntries, scriptActions, contentPadding)
+                                }
+                                NavRoute.Settings -> SettingsScreen(
+                                    state = state,
+                                    actions = scriptActions,
+                                    onRequestStopServer = { clearFiles = it; showStopDialog = true },
+                                    contentPadding = contentPadding,
+                                )
+                                NavRoute.StartupDetails -> StartupDetailsScreen(
+                                    state = state,
+                                    actions = scriptActions,
+                                    contentPadding = contentPadding,
+                                )
+                                NavRoute.AdbTcpDetails -> AdbTcpDetailsScreen(
+                                    state = state,
+                                    actions = scriptActions,
+                                    contentPadding = contentPadding,
+                                )
                             }
-                            NavRoute.ScriptUi -> state.activeScriptUi?.let {
-                                ScriptUiScreen(it, state, scriptActions, contentPadding)
-                            }
-                            NavRoute.ScriptDetail -> state.scripts.find { it.id == detailId }?.let {
-                                ScriptDetailScreen(it, state.scriptLogEntries, scriptActions, contentPadding)
-                            }
-                            NavRoute.Settings -> SettingsScreen(
-                                state = state,
-                                actions = scriptActions,
-                                onRequestStopServer = { clearFiles = it; showStopDialog = true },
-                                contentPadding = contentPadding,
-                            )
-                            NavRoute.StartupDetails -> StartupDetailsScreen(
-                                state = state,
-                                actions = scriptActions,
-                                contentPadding = contentPadding,
-                            )
-                            NavRoute.AdbTcpDetails -> AdbTcpDetailsScreen(
-                                state = state,
-                                actions = scriptActions,
-                                contentPadding = contentPadding,
-                            )
                         }
                     }
                 }
@@ -405,14 +423,14 @@ fun NaruruApp(
                     onDismiss = { showStopDialog = false },
                 )
             }
-            logs.AnimatedVisibility(
+            logs.transition.AnimatedVisibility(
                 visible = { it },
-                enter = slideInHorizontally(tween(280)) { it / 4 } + fadeIn(tween(190)),
-                exit = backExit(logDirection),
+                enter = pageEnter(enterDistance),
+                exit = logs.exit(),
                 modifier = Modifier.zIndex(1f),
             ) {
                 DiagnosticsSheet(
-                    modifier = backCorners(),
+                    modifier = logs.layer(true, corners),
                     state = state,
                     onCopy = actions::copyText,
                     onOpenScript = actions::openScript,
@@ -437,7 +455,7 @@ private fun ConfirmationDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.padding(horizontal = 12.dp),
-        shape = SmoothCornerShape(36.dp),
+        shape = NaruruCorners.current.prompt,
         containerColor = colors.surfaceContainerHigh,
         title = {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -530,7 +548,12 @@ private fun ScriptImportDialog(pending: PendingScriptImport, actions: NaruruActi
             }
             onDispose { window.callback = original }
         }
-        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize().safeDrawingPadding()
+                .windowInsetsPadding(NaruruCorners.current.safeInsets)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             PermissionDialogCard(
                 state = PermissionDialogUiState(
                     packageName = pending.id, appLabel = pending.name, userId = 0, icon = pending.icon,

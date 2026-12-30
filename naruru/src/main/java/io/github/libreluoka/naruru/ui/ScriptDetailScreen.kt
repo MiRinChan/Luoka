@@ -108,12 +108,12 @@ internal fun ScriptDetailScreen(
                                 .toggleable(checked, role = Role.Switch) {
                                     actions.setScriptTriggerEnabled(script.id, trigger, it)
                                 }
-                                .heightIn(min = NaruruCorners.settingsRowMinHeight)
+                                .heightIn(min = NaruruCorners.current.settingsRowMinHeight)
                                 .padding(
                                     start = 20.dp,
-                                    end = NaruruCorners.settingsSwitchInset,
-                                    top = NaruruCorners.settingsSwitchInset,
-                                    bottom = NaruruCorners.settingsSwitchInset,
+                                    end = NaruruCorners.current.settingsSwitchInset,
+                                    top = NaruruCorners.current.settingsSwitchInset,
+                                    bottom = NaruruCorners.current.settingsSwitchInset,
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

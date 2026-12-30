@@ -168,7 +168,7 @@ base_apk="testclient/build/outputs/apk/debug/testclient-debug.apk"
 split_fixture_tmp="$(mktemp -d)"
 aapt2="$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -n1)"
 apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n1)"
-android_jar="$ANDROID_HOME/platforms/android-37.0/android.jar"
+android_jar="$ANDROID_HOME/platforms/android-37.2/android.jar"
 debug_keystore="$ANDROID_USER_HOME/debug.keystore"
 [[ -n "$aapt2" && -n "$apksigner" && -f "$android_jar" \
     && -f "$debug_keystore" ]] \

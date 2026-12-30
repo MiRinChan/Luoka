@@ -56,7 +56,6 @@ import io.github.libreluoka.naruru.ui.components.SettingsItemCard
 import io.github.libreluoka.naruru.ui.components.ShapeBadge
 import io.github.libreluoka.naruru.ui.theme.LuokaShapes
 import io.github.libreluoka.naruru.ui.theme.NaruruCorners
-import io.github.libreluoka.naruru.ui.theme.SmoothCornerShape
 
 @Composable
 fun SettingsScreen(
@@ -380,7 +379,7 @@ fun SettingsScreen(
     pendingTvRestartPort?.let { newPort ->
         AlertDialog(
             onDismissRequest = { pendingTvRestartPort = null },
-            shape = SmoothCornerShape(36.dp),
+            shape = NaruruCorners.current.prompt,
             title = { Text(stringResource(R.string.tv_tcp_restart_dialog_title)) },
             text = { Text(stringResource(R.string.tv_tcp_restart_dialog_body, newPort)) },
             confirmButton = {
@@ -417,12 +416,12 @@ internal fun SettingsCardRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = NaruruCorners.settingsRowMinHeight)
+            .heightIn(min = NaruruCorners.current.settingsRowMinHeight)
             .padding(
-                start = NaruruCorners.settingsBadgeInset,
-                end = NaruruCorners.settingsSwitchInset,
-                top = NaruruCorners.settingsBadgeInset,
-                bottom = NaruruCorners.settingsBadgeInset,
+                start = NaruruCorners.current.settingsBadgeInset,
+                end = NaruruCorners.current.settingsSwitchInset,
+                top = NaruruCorners.current.settingsBadgeInset,
+                bottom = NaruruCorners.current.settingsBadgeInset,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {

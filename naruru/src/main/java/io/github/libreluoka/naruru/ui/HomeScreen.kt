@@ -104,7 +104,7 @@ private fun RunningBanner(state: NaruruUiState, onStop: () -> Unit) {
     Surface(
         onClick = onStop,
         enabled = !state.stopping,
-        shape = NaruruCorners.card,
+        shape = NaruruCorners.current.card,
         color = colors.surfaceContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
@@ -173,7 +173,7 @@ private fun StartMenu(
         if (state.server.diagnostics.isNotBlank()) {
             val staleManager = state.server.diagnostics.contains("is not the current trusted manager uid")
             Surface(
-                shape = NaruruCorners.card,
+                shape = NaruruCorners.current.card,
                 color = colors.errorContainer,
                 contentColor = colors.onErrorContainer,
                 modifier = Modifier
@@ -234,6 +234,7 @@ internal val StartMethod.title: Int
 @Composable
 internal fun AppsHeader(
     state: NaruruUiState,
+    sideInsets: WindowInsets,
     progress: () -> Float,
     showingApps: Boolean,
     onOpenSettings: () -> Unit,
@@ -246,7 +247,7 @@ internal fun AppsHeader(
         color = colors.surfaceContainer,
         modifier = modifier.fillMaxWidth(),
     ) {
-        BoxWithConstraints(contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.windowInsetsPadding(sideInsets), contentAlignment = Alignment.Center) {
             val compact = maxWidth < 300.dp * LocalDensity.current.fontScale
             Row(
                 modifier = Modifier.widthIn(max = HomeMaxWidth).fillMaxWidth()
@@ -312,7 +313,7 @@ internal fun AppsHeader(
                         tint = colors.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = onClick) {
+                IconButton(onClick = onClick, modifier = Modifier.width(56.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowUp,
                         contentDescription = destination,

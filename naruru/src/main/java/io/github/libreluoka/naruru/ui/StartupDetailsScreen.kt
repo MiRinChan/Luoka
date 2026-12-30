@@ -64,7 +64,7 @@ internal fun BackgroundReminderBanner(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (reminders.showBatteryWarning) {
             Surface(
-                shape = NaruruCorners.card,
+                shape = NaruruCorners.current.card,
                 color = colors.secondaryContainer,
                 contentColor = colors.onSecondaryContainer,
                 modifier = Modifier.fillMaxWidth(),
@@ -103,7 +103,7 @@ internal fun BackgroundReminderBanner(
         }
         if (reminders.showNotificationWarning) {
             Surface(
-                shape = NaruruCorners.card,
+                shape = NaruruCorners.current.card,
                 color = colors.secondaryContainer,
                 contentColor = colors.onSecondaryContainer,
                 modifier = Modifier.fillMaxWidth(),

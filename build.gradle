@@ -1,7 +1,11 @@
 plugins {
-    id 'com.android.application' version '9.2.1' apply false
-    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.10' apply false
+    id 'com.android.application' version '9.5.3' apply false
+    id 'org.jetbrains.kotlin.android' version '2.5.0' apply false
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.5.0' apply false
 }
+
+// Opt in to Android 38 behavior changes only for compatibility testing.
+ext.luokaAndroid38 = providers.gradleProperty('luoka.android38').map { it.toBoolean() }.getOrElse(false)
 
 def supportedLuokaAbis = ['arm64-v8a', 'x86_64']
 def requestedLuokaAbisProp = providers.gradleProperty('luoka.abis').orNull

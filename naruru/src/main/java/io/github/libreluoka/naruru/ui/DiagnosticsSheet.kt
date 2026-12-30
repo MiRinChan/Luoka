@@ -149,7 +149,7 @@ fun DiagnosticsSheet(
     onOpenScript: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val edgeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val edgeInsets = BarInsets.union(NaruruCorners.current.safeInsets)
     val bottomPadding = edgeInsets.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         ServiceLogView(

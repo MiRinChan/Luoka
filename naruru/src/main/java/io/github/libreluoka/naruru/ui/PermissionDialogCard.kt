@@ -82,7 +82,7 @@ fun PermissionDialogCard(
             .widthIn(min = 280.dp, max = 420.dp)
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 12.dp),
-        shape = NaruruCorners.prompt,
+        shape = NaruruCorners.current.prompt,
         color = colors.surfaceContainerHigh,
         tonalElevation = 6.dp,
     ) {
@@ -111,9 +111,9 @@ private fun RequesterHeader(state: PermissionDialogUiState) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.padding(
-            start = NaruruCorners.promptIconInset,
-            top = NaruruCorners.promptIconInset,
-            end = NaruruCorners.promptInset,
+            start = NaruruCorners.current.promptIconInset,
+            top = NaruruCorners.current.promptIconInset,
+            end = NaruruCorners.current.promptInset,
         ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -161,8 +161,8 @@ private fun PermissionPromptBody(state: PermissionDialogUiState) {
     val label = state.appLabel.ifBlank { state.packageName }
     Column(
         modifier = Modifier
-            .padding(horizontal = NaruruCorners.promptInset)
-            .padding(top = NaruruCorners.promptInset, bottom = 4.dp),
+            .padding(horizontal = NaruruCorners.current.promptInset)
+            .padding(top = NaruruCorners.current.promptInset, bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
@@ -239,8 +239,8 @@ private fun PermissionActions(importing: Boolean, replacing: Boolean, failed: Bo
     Layout(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = NaruruCorners.promptInset)
-            .padding(bottom = NaruruCorners.promptInset, top = 10.dp),
+            .padding(horizontal = NaruruCorners.current.promptInset)
+            .padding(bottom = NaruruCorners.current.promptInset, top = 10.dp),
         content = {
             if (failed) {
                 Button(

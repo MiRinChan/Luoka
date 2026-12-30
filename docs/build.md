@@ -2,9 +2,9 @@
 
 ## 准备环境
 
-开发环境使用Nix管理，提供JDK 21、CMake、Ninja和Gradle 9.4.1。下文命令均在仓库根目录执行。
+开发环境使用Nix管理，提供JDK 21、CMake、Ninja和Gradle 9.9.4。下文命令均在仓库根目录执行。
 
-Android SDK需要安装SDK 37和NDK `29.0.14206865`。
+Android SDK需要安装平台`android-37.2`、Build Tools `37.0.0`、NDK `30.0.16248370`和CMake `4.4.5`。
 
 脚本读取`ANDROID_HOME`或`ANDROID_SDK_ROOT`，未设置时使用`$HOME/Android/Sdk`。
 
@@ -33,6 +33,17 @@ nix develop -c scripts/check-env.sh
 `scripts/device-test-start-api37.sh`和`scripts/device-test-offline-grants-api37.sh`使用相同参数，仅在专用的`LibreLuoka_R1_Debug`模拟器上运行。前者检查APK中的原生启动器，后者在管理器中模拟离线写入失败并检查重试结果。自动操作前先获取AAVM屏幕锁。
 
 提交前运行与改动相关的项目。测试的编写约定见[贡献指南](../CONTRIBUTING.md#测试)。
+
+### Android 38兼容性测试
+
+默认构建使用Android 37.2，目标API为37，最低API为24。测试Android 38时，额外安装`platforms;android-38.0-beta2`，保留正式版构建工具和依赖。以下命令将管理器和测试客户端的编译平台切换到Android 38 Beta 2，目标API设为38。服务端和rish仍使用正式版SDK编译。
+
+```bash
+nix develop -c ./gradlew -Pluoka.android38=true assembleAllDebug :naruru:testDebugUnitTest
+adb install -r -t naruru/build/outputs/apk/debug/naruru-debug.apk
+```
+
+预览平台生成的APK仅用于测试。正式构建请省略`-Pluoka.android38=true`。
 
 ## 构建Debug APK
 

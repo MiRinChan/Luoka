@@ -16,10 +16,10 @@ test -d "$ANDROID_HOME" || {
   exit 1
 }
 
-test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
-test -f "$ANDROID_HOME/platforms/android-37.0/android-stubs-src.jar"
-test -f "$ANDROID_HOME/platforms/android-37.0/build.prop"
-test -d "$ANDROID_HOME/ndk/29.0.14206865"
+test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+test -f "$ANDROID_HOME/platforms/android-37.2/android-stubs-src.jar"
+test -f "$ANDROID_HOME/platforms/android-37.2/build.prop"
+test -d "$ANDROID_HOME/ndk/30.0.16248370"
 
 ./gradlew --version | sed -n '1,8p'
 cmake --version | sed -n '1p'
