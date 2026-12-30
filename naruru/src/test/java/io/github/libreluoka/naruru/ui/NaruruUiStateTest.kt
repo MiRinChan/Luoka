@@ -26,6 +26,14 @@ class NaruruUiStateTest {
     }
 
     @Test
+    fun homePagerPositionStaysContinuousWhenCurrentPageChanges() {
+        assertEquals(.49f, homePagerPosition(0, .49f), .0001f)
+        assertEquals(.51f, homePagerPosition(1, -.49f), .0001f)
+        assertEquals(0f, homePagerPosition(0, -.2f), .0001f)
+        assertEquals(1f, homePagerPosition(1, .2f), .0001f)
+    }
+
+    @Test
     fun flingAddsScaleWithoutChangingDurationOrOvershooting() {
         fun scale(t: Float, speed: Float) = BackTiming.flingScale(t, .6f, speed)
         assertEquals(1f, scale(.15f, 0f), .0001f)

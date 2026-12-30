@@ -120,8 +120,8 @@ android {
         testInstrumentationRunner = 'io.github.libreluoka.naruru.BackendSwitchProbe'
         minSdk = 24
         targetSdk = rootProject.ext.luokaAndroid38 ? 38 : 37
-        versionCode = 12
-        versionName = '0.2.10'
+        versionCode = 13
+        versionName = '0.2.11'
 
         ndk {
             abiFilters(*luokaAbis)

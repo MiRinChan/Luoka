@@ -50,15 +50,19 @@ class BackMotionTest {
         motion.commit(2f)
         val exit = launch(start = CoroutineStart.UNDISPATCHED) { motion.settle(-1) }
         frame(0)
+        frame(90)
+        assertEquals(.52254f, motion.frames.getValue(0).alpha, .001f)
+        frame(133)
+        assertEquals(0f, motion.frames.getValue(0).alpha, .001f)
         frame(225)
         val halfway = motion.frames
         val leaving = halfway.getValue(0)
-        assertEquals(.5f, leaving.alpha, .001f)
+        assertEquals(0f, leaving.alpha, .001f)
         assertTrue(leaving.scale < 1f)
         launch(start = CoroutineStart.UNDISPATCHED) { motion.settle(0) }
         assertEquals(halfway, motion.frames)
         frame(241)
-        assertTrue(motion.frames.getValue(0).alpha < leaving.alpha)
+        assertEquals(0f, motion.frames.getValue(0).alpha, .001f)
         frame(335)
         val entering = motion.frames.getValue(0)
         assertTrue(entering.x < leaving.x)

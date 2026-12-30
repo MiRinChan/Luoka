@@ -57,7 +57,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -68,7 +67,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -135,15 +133,14 @@ fun NaruruApp(
             }
         }
         val pager = rememberPagerState(initialPage = if (initialRoute == NavRoute.Apps) 1 else 0) { 2 }
-        val pageProgress = remember(pager) {
-            { (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f) }
-        }
+        val motion = remember(pager) { HomePagerMotion(pager) }
+        val pageProgress = remember(motion) { { motion.position } }
         val density = LocalDensity.current
         var headerHeight by remember { mutableStateOf(60.dp) }
         val scope = rememberCoroutineScope()
         val snap = remember { spring<Float>(dampingRatio = 0.92f, stiffness = 380f) }
         val showPage: (Int) -> Unit = { page ->
-            scope.launch { pager.animateScrollToPage(page, animationSpec = snap) }
+            scope.launch { motion.settle(page) }
         }
         // A late Binder can arrive after the splash deadline. User input cancels this effect.
         if (followStartupConnection) {
@@ -151,7 +148,7 @@ fun NaruruApp(
             LaunchedEffect(Unit) {
                 val ready = withTimeoutOrNull(5500L) { snapshotFlow { connected }.first { it } }
                 if (ready == true && route == NavRoute.Home && !pager.isScrollInProgress) {
-                    pager.animateScrollToPage(1, animationSpec = snap)
+                    motion.settle(1)
                 }
             }
         }
@@ -177,7 +174,7 @@ fun NaruruApp(
         }
         val screen = method ?: route
         val back: () -> Unit = { if (method != null) method = null else goHome() }
-        PagerBackHandler(pager, enabled = screen == NavRoute.Home && !state.showLogSheet)
+        PagerBackHandler(motion, enabled = screen == NavRoute.Home && !state.showLogSheet)
         val corners = NaruruCorners.current.page
         val pages = backTransition(
             screen, parentOf = ::backDestination,
@@ -205,6 +202,7 @@ fun NaruruApp(
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (source != NestedScrollSource.UserInput || pageProgress() !in 0.0001f..0.9999f) return Offset.Zero
+                    motion.takeOver()
                     if (pager.isScrollInProgress) scope.launch { pager.stopScroll() }
                     val moved = -pager.dispatchRawDelta(-available.y * .58f)
                     return Offset(0f, moved / .58f)
@@ -299,20 +297,11 @@ fun NaruruApp(
                                 )
                                 NavRoute.Home, NavRoute.Apps -> VerticalPager(
                                     state = pager,
-                                    pageSpacing = -(headerHeight + top + bottom),
+                                    pageSpacing = -headerHeight,
                                     pageNestedScrollConnection = resistance,
                                     modifier = Modifier.fillMaxSize()
-                                        .drawWithContent {
-                                            drawContent()
-                                            val progress = pageProgress()
-                                            drawRect(lerp(surface, barColor, progress), size = Size(size.width, top.toPx()))
-                                            val barHeight = bottom.toPx()
-                                            if (barHeight > 0f && progress < 1f) {
-                                                drawRect(barColor, topLeft = Offset(0f, size.height - barHeight),
-                                                    size = Size(size.width, barHeight),
-                                                    alpha = (1f - progress * size.height / barHeight).coerceIn(0f, 1f))
-                                            }
-                                        },
+                                        .homePagerEdges(motion, top, bottom, surface, barColor)
+                                        .padding(top = top, bottom = bottom),
                                     flingBehavior = PagerDefaults.flingBehavior(
                                         state = pager,
                                         snapAnimationSpec = snap,
@@ -327,10 +316,10 @@ fun NaruruApp(
                                             onSelect = { method = it },
                                             onStop = { clearFiles = false; showStopDialog = true },
                                             modifier = Modifier.windowInsetsPadding(sideInsets)
-                                                .padding(top = top, bottom = headerHeight + bottom),
+                                                .padding(bottom = headerHeight),
                                         )
                                     } else {
-                                        Column(Modifier.fillMaxSize().padding(top = top)) {
+                                        Column(Modifier.fillMaxSize()) {
                                             AppsHeader(
                                                 state = state,
                                                 sideInsets = sideInsets,
@@ -345,7 +334,7 @@ fun NaruruApp(
                                             AppsScreen(
                                                 state = state,
                                                 actions = scriptActions,
-                                                contentPadding = PaddingValues(bottom = bottom),
+                                                contentPadding = PaddingValues(),
                                                 fadeHeight = headerHeight * 1.5f,
                                                 modifier = Modifier.weight(1f).windowInsetsPadding(sideInsets),
                                             )

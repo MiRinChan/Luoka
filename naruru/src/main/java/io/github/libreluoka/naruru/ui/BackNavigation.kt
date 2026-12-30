@@ -16,7 +16,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -211,7 +210,8 @@ internal class BackMotion<T>(
             val move = if (rebound) t else BackTiming.emphasized(time)
             val fling = release?.let { BackTiming.flingScale(t, it.progress, it.velocity) } ?: 1f
             val enter = ((t * BackTiming.duration - 50f) / 83f).coerceIn(0f, 1f)
-            val exit = if (release != null) time
+            // Fade out early; retain the transparent frame until the motion settles.
+            val exit = if (release != null) (time * 5f).coerceAtMost(1f)
                 else ((t * BackTiming.duration - 35f) / 83f).coerceIn(0f, 1f)
             val u = (t * BackTiming.duration / BackTiming.overlapMs).coerceIn(0f, 1f)
             val mix = u * u * (3f - 2f * u)
@@ -315,27 +315,29 @@ internal fun <T> backTransition(
 }
 
 @Composable
-internal fun PagerBackHandler(pager: PagerState, enabled: Boolean) {
+internal fun PagerBackHandler(motion: HomePagerMotion, enabled: Boolean) {
     val scope = rememberCoroutineScope()
-    var start by remember { mutableStateOf<Float?>(null) }
+    val pager = motion.pager
     BackGesture(
-        enabled = enabled && (start != null || pager.targetPage == 1 || pager.currentPage == 1),
+        enabled = enabled && (motion.previewStart != null || pager.targetPage == 1 ||
+            pager.currentPage == 1 || motion.position > 0f),
         preview = {
-            val from = start ?: (pager.currentPage + pager.currentPageOffsetFraction).also { start = it }
+            val from = motion.previewStart ?: motion.position.also {
+                motion.takeOver()
+                motion.previewStart = it
+            }
             val position = from * (1f - it.progress * .35f)
             val page = if (position >= .5f) 1 else 0
             pager.scrollToPage(page, position - page)
         },
         cancel = {
-            start = null
-            pager.animateScrollToPage(1, animationSpec = spring(stiffness = 1500f))
+            motion.previewStart = null
+            motion.settle(1, stiffness = 1500f)
         },
         commit = { speed ->
-            start = null
+            motion.previewStart = null
             scope.launch {
-                pager.animateScrollToPage(0, animationSpec = spring(
-                    dampingRatio = .92f, stiffness = 380f + 95f * speed.coerceIn(0f, 8f),
-                ))
+                motion.settle(0, stiffness = 380f + 95f * speed.coerceIn(0f, 8f))
             }
         },
     )
