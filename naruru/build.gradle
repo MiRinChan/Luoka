@@ -130,6 +130,11 @@ android {
         externalNativeBuild {
             cmake {
                 arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-24'
+                def ccache = providers.environmentVariable('CCACHE').orNull
+                if (ccache) {
+                    arguments "-DCMAKE_C_COMPILER_LAUNCHER=${ccache}",
+                            "-DCMAKE_CXX_COMPILER_LAUNCHER=${ccache}"
+                }
                 targets 'naruru', 'luoka_py', 'luoka_starter'
             }
         }
