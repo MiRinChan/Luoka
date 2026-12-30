@@ -122,7 +122,6 @@ class NaruruActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        ApiCompat.setNavigationBarContrastEnforced(window, false)
         notificationPermissionRequested =
             savedInstanceState?.getBoolean(STATE_NOTIFICATION_REQUESTED) == true
 
