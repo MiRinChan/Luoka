@@ -70,7 +70,7 @@ private class BottomBlurApi33 {
 }
 
 @Composable
-internal fun Modifier.bottomBlur(height: Dp, background: Color, enabled: () -> Boolean): Modifier {
+internal fun Modifier.bottomBlur(height: Dp, background: Color, pageOffset: () -> Int, enabled: () -> Boolean): Modifier {
     if (Build.VERSION.SDK_INT < 33) {
         return drawWithCache {
             val h = height.toPx().roundToInt().coerceIn(1, size.height.toInt().coerceAtLeast(1))
@@ -79,24 +79,29 @@ internal fun Modifier.bottomBlur(height: Dp, background: Color, enabled: () -> B
                 0f to background.copy(alpha = 0f),
                 .25f to background.copy(alpha = .28f),
                 .5f to background.copy(alpha = .68f),
-                .75f to background.copy(alpha = .90f),
-                1f to background,
+                .75f to background.copy(alpha = .78f),
+                1f to background.copy(alpha = .84f),
                 startY = y, endY = size.height,
             )
             onDrawWithContent {
                 drawContent()
-                if (enabled() && size.width >= 1f && size.height >= 1f) {
-                    drawRect(fade, topLeft = Offset(0f, y), size = Size(size.width, h.toFloat()))
+                val offset = pageOffset().coerceAtLeast(0)
+                if ((enabled() || offset > 0) && size.width >= 1f && size.height >= 1f) {
+                    clipRect {
+                        translate(top = -offset.toFloat()) {
+                            drawRect(fade, topLeft = Offset(0f, y), size = Size(size.width, h.toFloat()))
+                        }
+                    }
                 }
             }
         }
     }
-    return bottomBlurApi33(height, background, enabled)
+    return bottomBlurApi33(height, background, pageOffset, enabled)
 }
 
 @RequiresApi(33)
 @Composable
-private fun Modifier.bottomBlurApi33(height: Dp, background: Color, enabled: () -> Boolean): Modifier {
+private fun Modifier.bottomBlurApi33(height: Dp, background: Color, pageOffset: () -> Int, enabled: () -> Boolean): Modifier {
     val content = rememberGraphicsLayer()
     val strip = rememberGraphicsLayer()
     val blur = remember { BottomBlurApi33() }
@@ -107,23 +112,30 @@ private fun Modifier.bottomBlurApi33(height: Dp, background: Color, enabled: () 
         strip.renderEffect = blur.createEffect(size.width, h.toFloat(), step)
         val fade = Brush.verticalGradient(
             0f to background.copy(alpha = 0f),
-            .25f to background.copy(alpha = .216f),
-            .5f to background.copy(alpha = .588f),
-            .75f to background.copy(alpha = .863f),
-            1f to background,
-            startY = y, endY = size.height,
+            .25f to background.copy(alpha = .12f),
+            .5f to background.copy(alpha = .32f),
+            .75f to background.copy(alpha = .52f),
+            1f to background.copy(alpha = .65f),
+            startY = 0f, endY = h.toFloat(),
         )
         onDrawWithContent {
-            if (!enabled() || size.width < 1f || size.height < 1f) {
+            // Keep the blur at the screen edge while the pager translates the list.
+            val offset = pageOffset().coerceAtLeast(0)
+            val stripTop = y - offset
+            if ((!enabled() && offset == 0) || size.width < 1f || size.height < 1f) {
                 drawContent()
             } else {
                 content.record { this@onDrawWithContent.drawContent() }
-                clipRect(bottom = y) { drawLayer(content) }
+                if (stripTop > 0) clipRect(bottom = stripTop) { drawLayer(content) }
                 strip.record(size = IntSize(size.width.toInt(), h)) {
-                    translate(top = -y) { drawLayer(content) }
+                    translate(top = -stripTop) { drawLayer(content) }
                 }
-                clipRect(top = y) { translate(top = y) { drawLayer(strip) } }
-                drawRect(fade, topLeft = Offset(0f, y), size = Size(size.width, h.toFloat()))
+                clipRect(top = stripTop.coerceAtLeast(0f)) {
+                    translate(top = stripTop) {
+                        drawLayer(strip)
+                        drawRect(fade, size = Size(size.width, h.toFloat()))
+                    }
+                }
             }
         }
     }

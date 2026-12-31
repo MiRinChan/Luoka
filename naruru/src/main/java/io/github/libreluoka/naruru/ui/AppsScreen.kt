@@ -71,6 +71,7 @@ fun AppsScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     fadeHeight: Dp = 90.dp,
+    pageOffset: () -> Int = { 0 },
 ) {
     val screenModifier = modifier
         .fillMaxSize()
@@ -91,7 +92,7 @@ fun AppsScreen(
             modifier = Modifier
                 .widthIn(max = AppsMaxWidth)
                 .fillMaxSize()
-                .bottomBlur(fadeHeight, MaterialTheme.colorScheme.surface) { list.canScrollForward },
+                .bottomBlur(fadeHeight, MaterialTheme.colorScheme.surface, pageOffset) { list.canScrollForward },
             contentPadding = PaddingValues(
                 start = 0.dp,
                 end = 0.dp,

@@ -29,6 +29,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
+// The header travels between the two system bars; the dock fills the remaining inset.
+internal fun homePagerSpacing(header: Dp, top: Dp, bottom: Dp) = -(header + top + bottom)
+
 internal fun homePagerPosition(currentPage: Int, offsetFraction: Float) =
     (currentPage + offsetFraction).coerceIn(0f, 1f)
 
@@ -40,6 +43,7 @@ internal fun homeDockReach(inset: Float, gap: Int, travel: Int): Float {
 
 internal class HomePagerMotion(val pager: PagerState) {
     val position get() = homePagerPosition(pager.currentPage, pager.currentPageOffsetFraction)
+    val appsOffset get() = pager.layoutInfo.visiblePagesInfo.firstOrNull { it.index == 1 }?.offset
     var previewStart by mutableStateOf<Float?>(null)
     var touching by mutableStateOf(false)
     private var animation: Job? = null
@@ -106,11 +110,10 @@ internal fun Modifier.homePagerEdges(
         }
     }.drawWithContent {
         drawContent()
-        // Page 1 starts at the AppBar; negative page spacing accounts for its height.
+        // The Apps page offset is also the distance from the header to its upper dock.
         val layout = pager.layoutInfo
         val travel = (layout.pageSize + layout.pageSpacing).coerceAtLeast(1)
-        val upperGap = layout.visiblePagesInfo.firstOrNull { it.index == 1 }?.offset
-            ?.coerceIn(0, travel) ?: travel
+        val upperGap = motion.appsOffset?.coerceIn(0, travel) ?: travel
         drawDock(top.roundToPx(), upperGap, travel, true, surface, bar, wave)
         drawDock(bottom.roundToPx(), travel - upperGap, travel, false, surface, bar, wave)
     }
@@ -121,7 +124,10 @@ private fun DrawScope.drawDock(
 ) {
     if (inset <= 0) return
     val height = inset.toFloat()
-    drawRect(if (gap == 0) bar else surface, Offset(0f, if (top) 0f else size.height - height), Size(size.width, height))
+    // Let the blurred list show through the navigation area until the header docks.
+    if (top || gap == 0) {
+        drawRect(if (gap == 0) bar else surface, Offset(0f, if (top) 0f else size.height - height), Size(size.width, height))
+    }
     val reach = homeDockReach(height, gap, travel)
     if (reach <= 0f || gap == 0) return
     val origin = if (top) height + gap else size.height - height - gap

@@ -1,5 +1,6 @@
 package io.github.libreluoka.naruru.ui
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,6 +32,17 @@ class NaruruUiStateTest {
         assertEquals(.51f, homePagerPosition(1, -.49f), .0001f)
         assertEquals(0f, homePagerPosition(0, -.2f), .0001f)
         assertEquals(1f, homePagerPosition(1, .2f), .0001f)
+    }
+
+    @Test
+    fun appsHeaderStopsAboveBottomInset() {
+        val viewport = 800.dp
+        val topInset = 30.dp
+        val headerHeight = 60.dp
+        for (bottom in listOf(0.dp, 24.dp, 48.dp)) {
+            val travel = viewport + homePagerSpacing(headerHeight, topInset, bottom)
+            assertEquals(viewport - bottom, topInset + travel + headerHeight)
+        }
     }
 
     @Test

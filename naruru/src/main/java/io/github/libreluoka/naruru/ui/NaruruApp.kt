@@ -297,7 +297,7 @@ fun NaruruApp(
                                 )
                                 NavRoute.Home, NavRoute.Apps -> VerticalPager(
                                     state = pager,
-                                    pageSpacing = -headerHeight,
+                                    pageSpacing = homePagerSpacing(headerHeight, top, bottom),
                                     pageNestedScrollConnection = resistance,
                                     modifier = Modifier.fillMaxSize()
                                         .homePagerEdges(motion, top, bottom, surface, barColor),
@@ -335,6 +335,7 @@ fun NaruruApp(
                                                 actions = scriptActions,
                                                 contentPadding = PaddingValues(bottom = bottom),
                                                 fadeHeight = headerHeight * 1.5f,
+                                                pageOffset = { motion.appsOffset ?: 0 },
                                                 modifier = Modifier.weight(1f).windowInsetsPadding(sideInsets),
                                             )
                                         }
